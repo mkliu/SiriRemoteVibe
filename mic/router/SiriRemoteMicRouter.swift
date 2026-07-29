@@ -105,6 +105,9 @@ private final class Router {
     private var previousSequence: UInt16?
     private var prebufferedSamples = 0
     private var producerPublished = false
+    private var replayStartTicks: UInt64?
+    private var replaySampleCount: UInt64 = 0
+    private var replayTicksPerSecond: Double = 0
     private var wavSamples: [Int16] = []
     private(set) var stats = RouterStats()
 
@@ -183,8 +186,18 @@ private final class Router {
         stats.decodedFrames += 1
 
         if options.replayRealtime {
-            let duration = Double(samples.count) / 48000.0
-            usleep(useconds_t(duration * 1_000_000.0))
+            if replayStartTicks == nil {
+                var timebase = mach_timebase_info_data_t()
+                mach_timebase_info(&timebase)
+                replayTicksPerSecond = 1_000_000_000.0
+                    * Double(timebase.denom) / Double(timebase.numer)
+                replayStartTicks = mach_absolute_time()
+            }
+            replaySampleCount += UInt64(samples.count)
+            let elapsed = Double(replaySampleCount) / 48000.0
+            let deadline = replayStartTicks!
+                + UInt64(elapsed * replayTicksPerSecond)
+            mach_wait_until(deadline)
         }
     }
 

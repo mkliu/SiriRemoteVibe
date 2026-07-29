@@ -9,6 +9,7 @@
 
 import Foundation
 import AppKit
+import Carbon.HIToolbox
 import CoreGraphics
 
 final class MacActionExecutor: ActionExecutor {
@@ -99,6 +100,7 @@ enum Keys {
             f.insert(m.flag)
             let e = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: true)
             e?.flags = f
+            if m.keyCode == CGKeyCode(kVK_Function) { e?.type = .flagsChanged }
             e?.post(tap: .cghidEventTap)
         }
 
@@ -119,6 +121,7 @@ enum Keys {
             f.remove(m.flag)
             let e = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: false)
             e?.flags = f
+            if m.keyCode == CGKeyCode(kVK_Function) { e?.type = .flagsChanged }
             e?.post(tap: .cghidEventTap)
         }
     }
@@ -144,6 +147,7 @@ enum Keys {
             f.insert(m.flag)
             let e = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: true)
             e?.flags = f
+            if m.keyCode == CGKeyCode(kVK_Function) { e?.type = .flagsChanged }
             e?.post(tap: .cghidEventTap)
         }
         if let mainKey = parsed.mainKey {
@@ -179,6 +183,7 @@ enum Keys {
             f.remove(m.flag)
             let e = CGEvent(keyboardEventSource: src, virtualKey: m.keyCode, keyDown: false)
             e?.flags = f
+            if m.keyCode == CGKeyCode(kVK_Function) { e?.type = .flagsChanged }
             e?.post(tap: .cghidEventTap)
         }
     }

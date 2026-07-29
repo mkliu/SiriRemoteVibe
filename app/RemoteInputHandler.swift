@@ -159,6 +159,9 @@ class RemoteInputHandler {
     /// A press fires once + schedules a repeating timer (after `delay`, every `interval`); the
     /// matching release stops it. Keyed by HID button name. Bypasses `.hold`/`.double` entirely.
     private var repeatTimers: [String: DispatchSourceTimer] = [:]
+    /// A repeat-key button with an explicit `.tap` binding waits briefly before holding its base
+    /// key. Releasing during that window fires `.tap`; holding past it starts the normal repeat.
+    private var repeatKeyPending: [String: DispatchWorkItem] = [:]
     /// Repeat keys currently held DOWN (a true held key, not rapid re-tapping). buttonName → the
     /// parsed combo pressed by `Keys.holdBegin`. Released ONLY through `stopKeyRepeat`; every
     /// teardown path funnels there, so a held key can never survive its button and stick down.
@@ -820,9 +823,32 @@ class RemoteInputHandler {
             stopKeyRepeat(buttonName)
             return
         }
+        if !pressed, let pending = repeatKeyPending.removeValue(forKey: buttonName) {
+            pending.cancel()
+            let tap = tapKey + ".tap"
+            if controller.handle(InputEvent(key: tap)) { print("🔘 \(tap) (repeatKey tap)") }
+            return
+        }
         if case let .repeatKey(keys, delay, interval)? = controller.resolvedAction(for: tapKey) {
             if pressed {
-                startKeyRepeat(buttonName, tapKey: tapKey, keys: keys, delay: delay, interval: interval)
+                let tap = tapKey + ".tap"
+                if controller.hasBinding(for: tap) {
+                    repeatKeyPending.removeValue(forKey: buttonName)?.cancel()
+                    let work = DispatchWorkItem { [weak self] in
+                        guard let self = self, self.buttonState[buttonName] == true else { return }
+                        self.repeatKeyPending.removeValue(forKey: buttonName)
+                        self.startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
+                                            delay: delay, interval: interval)
+                    }
+                    repeatKeyPending[buttonName] = work
+                    DispatchQueue.main.asyncAfter(
+                        deadline: .now() + pushToTalkActivationDelay,
+                        execute: work
+                    )
+                } else {
+                    startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
+                                   delay: delay, interval: interval)
+                }
             } else {
                 stopKeyRepeat(buttonName)
             }
@@ -1249,6 +1275,8 @@ class RemoteInputHandler {
     }
 
     private func stopAllKeyRepeats() {
+        for pending in repeatKeyPending.values { pending.cancel() }
+        repeatKeyPending.removeAll()
         // Route every armed button through stopKeyRepeat so held keys are LIFTED, not just timers
         // cancelled — a cancelled timer that left a key down would stick it forever.
         for name in Set(repeatTimers.keys).union(heldRepeatKeys.keys) { stopKeyRepeat(name) }
@@ -1624,6 +1652,7 @@ class RemoteInputHandler {
         // A not-yet-fired opener (button torn down during the activation delay): cancel it — nothing
         // was sent, so there is nothing to close.
         pushToTalkPending.removeValue(forKey: buttonName)?.cancel()
+        repeatKeyPending.removeValue(forKey: buttonName)?.cancel()
         if let keys = pushToTalkOpen.removeValue(forKey: buttonName) {
             Keys.synthesize(keys)
         }

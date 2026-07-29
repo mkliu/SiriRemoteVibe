@@ -373,21 +373,13 @@ static Float32*                     gRingBuffer = NULL;
 // The producers create the regions; we attach read-only and read lock-free from the real-time
 // ReadInput path (atomic loads + memcpy only — no alloc, no syscalls, no blocking there).
 //
-// CRITICAL (the fix for the full-scale/pop regression): ReadInput is POSITION-BASED, never a
-// private sequential cursor. Apple defines the operation as "transfers the input data from the
-// device's ring buffer" for the window starting at mInputTime — a pure function of the device
-// timeline. The host may read the same window once PER CLIENT, re-read it after an IO-thread
-// resync, and jump the timeline after an overload. A private cursor advances on every call, so
-// a second client made it consume 2x real time: constant underrun/gate cycling (audio chopped
-// to fragments — "only breath survives") plus a splice pop at every clamp. Verified offline by
-// srm_io_sim.c: cursor model = 100% of re-read windows differ, 128 splices, 44% silence;
-// position model = zero. We therefore keep a TIMELINE MAPPING (ring frame = mInputTime +
-// offset) PER RING that stays FIXED while primed; re-reads are idempotent, and the offset
-// slides only at re-prime (after silence) or the rare max-latency clamp.
+// ReadInput consumes each producer ring sequentially so host timeline resyncs cannot skip speech.
+// CoreAudio may ask multiple clients to read the same mInputTime window, so each ring caches the
+// position used for the latest window and reuses it without advancing the sequential cursor.
 #define kSRM_PrimeFrames            4800u    // 100 ms @ 48 kHz — remote jitter budget (~50 fps bursts)
 #define kSRM_BuiltinPrimeFrames     1920u    // 40 ms — steady local capture; 4x its 10 ms chunk
                                              // cadence so scheduler jitter cannot chop it
-#define kSRM_ReprimeFrames           960u    // 20 ms — cheap re-arm after a transient underrun
+#define kSRM_ReprimeFrames          4800u    // 100 ms — avoid repeated short silence gaps after jitter
 #define kSRM_MaxLatencyFrames      48000u    // 1 s — drop only oldest beyond this (rare, gentle)
 // UNITY. The decoded remote voice already peaks at full scale (measured: peak=32767 in the
 // reference capture; 0.13% of samples exceed 1/1.5) — ANY boost here manufactures hard-clipped
@@ -403,9 +395,12 @@ typedef struct {
     uint32_t                        reprimeFrames;   // cheap re-arm after a transient underrun
     Boolean                         primed;
     uint32_t                        gate;            // current prime target (prime → reprime)
-    int64_t                         offset;          // ringFrame = inputSampleTime + offset
     uint64_t                        consumedTo;      // ring frames already served once (no
                                                      // replay of old audio at re-prime)
+    uint64_t                        cachedCycle;     // latest CoreAudio I/O cycle
+    uint32_t                        cachedFrames;
+    uint64_t                        cachedPosition;  // ring position used for that window
+    Boolean                         cacheValid;
     uint64_t                        lastSeenWrite;   // writeIndex at the last observation
     int64_t                         lastAdvanceTime; // mInputTime when writeIndex last advanced
     Boolean                         advanceSeen;     // no advance observed yet -> never fresh
@@ -484,7 +479,7 @@ static void SRM_AttachRing(SRMRingReader* r)
     r->advanceSeen = false;
     r->primed = false;
     r->gate = r->primeFrames;
-    r->offset = 0;
+    r->cacheValid = false;
     r->shm = m;
     syslog(LOG_NOTICE, "SiriRemoteMic: shared-memory audio attached (%s)", r->shmName);
 }
@@ -499,10 +494,10 @@ static void SRM_ResetReaderSession(SRMRingReader* r)
 {
     r->primed = false;
     r->gate = r->primeFrames;
-    r->offset = 0;
     r->consumedTo = (r->shm != NULL)
         ? atomic_load_explicit(&r->shm->writeIndex, memory_order_acquire)
         : 0;
+    r->cacheValid = false;
     r->lastSeenWrite = r->consumedTo;
     r->lastAdvanceTime = 0;
     r->advanceSeen = false;
@@ -529,6 +524,7 @@ static void SRM_DetachRing(SRMRingReader* r)
     r->consumedTo = 0;
     r->lastSeenWrite = 0;
     r->advanceSeen = false;
+    r->cacheValid = false;
 }
 
 static void SRM_Detach(void)
@@ -576,21 +572,19 @@ static Boolean SRM_RingFresh(const SRMRingReader* r, int64_t inNow)
     return r->advanceSeen && (inNow - r->lastAdvanceTime) <= (int64_t)kSRM_RemoteStaleFrames;
 }
 
-// The position-based windowed read (the primed/jitter logic, unchanged in substance from the
-// single-ring version): fill outBuffer for the window starting at inNow, silence-padding any
-// underrun tail and re-arming the gate cheaply.
-static void SRM_RingRender(SRMRingReader* r, uint64_t w, int64_t inNow,
+// Sequential windowed read with latest-window position caching: host timeline jumps cannot skip
+// producer samples, while repeated reads of the same window remain idempotent.
+static void SRM_RingRender(SRMRingReader* r, uint64_t w, uint64_t inCycle,
                            UInt32 inFrames, Float32* outBuffer)
 {
     const UInt32 chans = kNumber_Of_Channels;
+    const Boolean replay = r->cacheValid &&
+        r->cachedCycle == inCycle && r->cachedFrames == inFrames;
 
     // Prime gate: hold silence until enough UNPLAYED audio is buffered to ride out burst
-    // jitter, then anchor this cycle's timeline position to the oldest unplayed ring frame.
-    // The mapping then stays FIXED while primed, which is what makes repeated reads of the
-    // same window idempotent.
+    // jitter. Replays reuse the position selected by the first read of this window.
     if (!r->primed && (w - r->consumedTo) >= r->gate)
     {
-        r->offset = (int64_t)r->consumedTo - inNow;
         r->primed = true;
     }
     if (!r->primed)
@@ -599,17 +593,19 @@ static void SRM_RingRender(SRMRingReader* r, uint64_t w, int64_t inNow,
         return;
     }
 
-    const int64_t position64 = inNow + r->offset;
-    uint64_t position = (position64 > 0) ? (uint64_t)position64 : 0;
+    uint64_t position = replay ? r->cachedPosition : r->consumedTo;
 
-    // Bound latency (and protect against the ring overwriting the mapped region): if the
-    // producer ran ahead of this window by more than the budget, slide the mapping forward
-    // to the newest kSRM_MaxLatencyFrames. Rare; one splice.
+    // Bound latency and protect against ring overwrite. Never move a repeated window.
     if (w > position && (w - position) > kSRM_MaxLatencyFrames)
     {
-        const uint64_t newPosition = w - kSRM_MaxLatencyFrames;
-        r->offset += (int64_t)(newPosition - position);
-        position = newPosition;
+        position = w - kSRM_MaxLatencyFrames;
+    }
+    if (!replay)
+    {
+        r->cachedCycle = inCycle;
+        r->cachedFrames = inFrames;
+        r->cachedPosition = position;
+        r->cacheValid = true;
     }
 
     uint32_t toRead = 0;
@@ -629,15 +625,18 @@ static void SRM_RingRender(SRMRingReader* r, uint64_t w, int64_t inNow,
     }
     if (toRead < inFrames)
     {
-        // Underrun at the leading edge of the stream: silence the tail and re-arm the gate
-        // CHEAPLY so a transient dip is a blip, not a full re-prime of silence. (An idempotent
-        // re-read of an already-served window never lands here: its whole window lies at or
-        // below consumedTo <= w.)
+        // Underrun at the leading edge of the stream: silence the tail and re-arm the gate.
         vDSP_vclr(outBuffer + (size_t)toRead * chans, 1, (inFrames - toRead) * chans);
-        r->primed = false;
-        r->gate = r->reprimeFrames;
+        if (!replay)
+        {
+            r->primed = false;
+            r->gate = r->reprimeFrames;
+        }
     }
-    if (position + toRead > r->consumedTo) { r->consumedTo = position + toRead; }
+    if (!replay && position + toRead > r->consumedTo)
+    {
+        r->consumedTo = position + toRead;
+    }
 }
 
 // Keep a live-but-unselected ring caught up: unprimed, at most primeFrames behind its writer.
@@ -647,6 +646,7 @@ static void SRM_RingPark(SRMRingReader* r, uint64_t w)
 {
     r->primed = false;
     r->gate = r->primeFrames;
+    r->cacheValid = false;
     const uint64_t parked = (w > r->primeFrames) ? (w - r->primeFrames) : 0;
     if (parked > r->consumedTo) { r->consumedTo = parked; }
 }
@@ -654,15 +654,15 @@ static void SRM_RingPark(SRMRingReader* r, uint64_t w)
 static void SRM_RenderSource(SRMSource inSource,
                              Boolean inRemoteUsable, uint64_t inRemoteWrite,
                              Boolean inBuiltinUsable, uint64_t inBuiltinWrite,
-                             int64_t inNow, UInt32 inFrames, Float32* outBuffer)
+                             uint64_t inCycle, UInt32 inFrames, Float32* outBuffer)
 {
     if (inSource == kSRM_SourceRemote && inRemoteUsable)
     {
-        SRM_RingRender(&gSRM_Remote, inRemoteWrite, inNow, inFrames, outBuffer);
+        SRM_RingRender(&gSRM_Remote, inRemoteWrite, inCycle, inFrames, outBuffer);
     }
     else if (inSource == kSRM_SourceBuiltin && inBuiltinUsable)
     {
-        SRM_RingRender(&gSRM_Builtin, inBuiltinWrite, inNow, inFrames, outBuffer);
+        SRM_RingRender(&gSRM_Builtin, inBuiltinWrite, inCycle, inFrames, outBuffer);
     }
     else
     {
@@ -5129,6 +5129,7 @@ static OSStatus	BlackHole_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
         const UInt32 chans = kNumber_Of_Channels;
         Float32* outMain = (Float32*)ioMainBuffer;
         const int64_t now = (int64_t)inIOCycleInfo->mInputTime.mSampleTime;
+        const uint64_t cycle = inIOCycleInfo->mIOCycleCounter;
 
         const Boolean unmuted       = !gMute_Master_Value;
         const Boolean remoteUsable  = unmuted && SRM_RingValid(&gSRM_Remote);
@@ -5194,7 +5195,7 @@ static OSStatus	BlackHole_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
         }
 
         SRM_RenderSource(gSRM_Source, remoteUsable, remoteWrite, builtinUsable, builtinWrite,
-                         now, inIOBufferFrameSize, outMain);
+                         cycle, inIOBufferFrameSize, outMain);
 
         // Linear crossfade out of the previous source. The weight is a pure function of the
         // timeline position, and the outgoing source keeps being rendered position-based until
@@ -5204,7 +5205,7 @@ static OSStatus	BlackHole_DoIOOperation(AudioServerPlugInDriverRef inDriver, Aud
         {
             SRM_RenderSource(gSRM_FadeFrom, remoteUsable, remoteWrite,
                              builtinUsable, builtinWrite,
-                             now, inIOBufferFrameSize, gSRM_FadeScratch);
+                             cycle, inIOBufferFrameSize, gSRM_FadeScratch);
             const Float32 fadeStep = 1.0f / (Float32)kSRM_SourceFadeFrames;
             for (UInt32 frame = 0; frame < inIOBufferFrameSize; ++frame)
             {
