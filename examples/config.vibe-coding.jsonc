@@ -1,0 +1,87 @@
+{
+  "appProfiles": {
+    "default": "global"
+  },
+  "modes": {
+    "global": {
+      "button.siri": {
+        "action": "repeatKey",
+        "keys": "fn",
+        "delay": 10,
+        "interval": 10,
+        "label": "Voice Input",
+        "icon": "mic.fill"
+      },
+      "button.siri.tap": {
+        "action": "keystroke",
+        "keys": "enter",
+        "label": "Enter",
+        "icon": "return"
+      },
+      "button.power": {
+        "action": "keystroke",
+        "keys": "escape",
+        "label": "Escape",
+        "icon": "escape"
+      },
+      "swipe.left": {
+        "action": "space",
+        "to": "right",
+        "label": "Space Right",
+        "icon": "rectangle.split.3x1"
+      },
+      "swipe.right": {
+        "action": "space",
+        "to": "left",
+        "label": "Space Left",
+        "icon": "rectangle.split.3x1"
+      },
+      "swipe.up": {
+        "action": "shell",
+        "command": "open -a 'Mission Control'",
+        "label": "Mission Control",
+        "icon": "rectangle.3.group"
+      },
+      "swipe.down": {
+        "action": "keystroke",
+        "keys": "ctrl+down",
+        "label": "App Expose",
+        "icon": "rectangle.bottomhalf.inset.filled"
+      }
+    }
+  },
+  "settings": {
+    "defaultMode": "global",
+    "cursorSpeed": 2.32,
+    "cursorDeadzone": 0.006,
+    "accelMin": 0.4,
+    "accelMax": 2.6,
+    "accelLowSpeed": 0.008,
+    "accelHighSpeed": 0.06,
+    "clickRiseThreshold": 0.1,
+    "pressMoveMax": 0.025,
+    "holdThreshold": 0.5,
+    "holdThreshold2": 1.0,
+    "holdThreshold3": 1.6,
+    "holdCancelGrace": 1.0,
+    "doubleTapWindow": 0.2,
+    "swipeVelocity": 0.5,
+    "spacesModeWindow": 5.0,
+    "findCursorEnabled": true,
+    "focusFollowsCursor": false,
+    "appWheel": [],
+    "circularScroll": {
+      "enabled": true,
+      "minRadius": 0.35,
+      "startThreshold": 0.35,
+      "pixelsPerRadian": 75,
+      "scrollEase": 0.3,
+      "accelMin": 1.0,
+      "accelMax": 2.5,
+      "accelLowSpeed": 0.01,
+      "accelHighSpeed": 0.07,
+      "accelCurve": 1.0,
+      "invert": false
+    }
+  }
+}
