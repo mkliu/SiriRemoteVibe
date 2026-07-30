@@ -7,6 +7,7 @@ final class RDPVoiceBridge {
     private var panel: NSPanel?
     private var textView: NSTextView?
     private var targetApp: NSRunningApplication?
+    private var target: Target?
     private var fnDown: Keys.HeldKey?
     private var fnStartWork: DispatchWorkItem?
     private var completionTimer: Timer?
@@ -19,15 +20,30 @@ final class RDPVoiceBridge {
         "com.microsoft.rdc.mac"
     ]
 
-    func begin() -> Bool {
-        guard panel == nil,
-              let app = NSWorkspace.shared.frontmostApplication,
-              let bundleID = app.bundleIdentifier,
-              Self.remoteBundleIDs.contains(bundleID)
-        else { return false }
+    private enum Target {
+        case windows(NSRunningApplication)
+        case iPad(NSRunningApplication)
 
-        targetApp = app
-        let (panel, textView) = makePanel()
+        var app: NSRunningApplication {
+            switch self {
+            case .windows(let app), .iPad(let app): return app
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .windows: return "Voice Input → Windows"
+            case .iPad: return "Voice Input → iPad"
+            }
+        }
+    }
+
+    func begin() -> Bool {
+        guard panel == nil, let target = Self.remoteTarget() else { return false }
+
+        self.target = target
+        targetApp = target.app
+        let (panel, textView) = makePanel(title: target.title)
         self.panel = panel
         self.textView = textView
         lastText = ""
@@ -73,11 +89,12 @@ final class RDPVoiceBridge {
         panel = nil
         textView = nil
         targetApp = nil
+        target = nil
         releasedAt = nil
         onFinished?()
     }
 
-    private func makePanel() -> (NSPanel, NSTextView) {
+    private func makePanel(title: String) -> (NSPanel, NSTextView) {
         let size = NSSize(width: 460, height: 150)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
@@ -85,7 +102,7 @@ final class RDPVoiceBridge {
             backing: .buffered,
             defer: false
         )
-        panel.title = "Voice Input → Windows"
+        panel.title = title
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -102,7 +119,9 @@ final class RDPVoiceBridge {
         scroll.documentView = textView
         panel.contentView?.addSubview(scroll)
 
-        if let screen = NSScreen.main {
+        let pointer = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })
+            ?? NSScreen.main {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(
                 x: frame.midX - size.width / 2,
@@ -163,14 +182,15 @@ final class RDPVoiceBridge {
         textView = nil
         releasedAt = nil
 
-        guard let app = targetApp else {
+        guard let target, let app = targetApp else {
             onFinished?()
             return
         }
         targetApp = nil
+        self.target = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
             guard app.activate(options: [.activateAllWindows]) else {
-                NSLog("[siriRemote] RDP voice delivery cancelled: target activation failed")
+                NSLog("[siriRemote] voice delivery cancelled: target activation failed")
                 self?.onFinished?()
                 return
             }
@@ -181,9 +201,30 @@ final class RDPVoiceBridge {
                     self?.onFinished?()
                     return
                 }
-                Keys.synthesize("ctrl+v", route: .local)
+                switch target {
+                case .windows:
+                    Keys.synthesize("ctrl+v", route: .local)
+                case .iPad:
+                    guard let combo = KeyMap.parse("cmd+v"),
+                          VirtualHIDInput.shared.synthesize(combo)
+                    else {
+                        NSLog("[siriRemote] iPad voice delivery cancelled: VirtualHID unavailable")
+                        self?.onFinished?()
+                        return
+                    }
+                }
                 self?.onFinished?()
             }
         }
+    }
+
+    private static func remoteTarget() -> Target? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              let bundleID = app.bundleIdentifier
+        else { return nil }
+        if bundleID == "com.apple.universalcontrol" {
+            return .iPad(app)
+        }
+        return remoteBundleIDs.contains(bundleID) ? .windows(app) : nil
     }
 }
