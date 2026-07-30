@@ -163,10 +163,13 @@ class RemoteInputHandler {
     /// A repeat-key button with an explicit `.tap` binding waits briefly before holding its base
     /// key. Releasing during that window fires `.tap`; holding past it starts the normal repeat.
     private var repeatKeyPending: [String: DispatchWorkItem] = [:]
+    private var bridgedFunctionVoiceButtons: Set<String> = []
+    /// Return true to consume a held Fn binding through an app-specific voice bridge.
+    var onFunctionVoice: ((_ pressed: Bool) -> Bool)?
     /// Repeat keys currently held DOWN (a true held key, not rapid re-tapping). buttonName → the
     /// parsed combo pressed by `Keys.holdBegin`. Released ONLY through `stopKeyRepeat`; every
     /// teardown path funnels there, so a held key can never survive its button and stick down.
-    private var heldRepeatKeys: [String: KeyMap.Combo] = [:]
+    private var heldRepeatKeys: [String: Keys.HeldKey] = [:]
     /// Buttons whose current press actually ENGAGED a held-key repeat (held past the onset, not a quick
     /// tap). Outlives `stopKeyRepeat` (which runs before `handleTapRelease` and clears `heldRepeatKeys`),
     /// so release can tell a plain hold from a quick tap; cleared on the next press. Used to suppress a
@@ -836,6 +839,10 @@ class RemoteInputHandler {
         // Any release of a button that has a live repeat timer MUST stop it — even if the key no
         // longer resolves to `.repeatKey` (config hot-reload or an app/mode switch mid-hold, e.g. the
         // repeating Delete closed the window and focus moved). Otherwise the timer runs forever.
+        if !pressed, bridgedFunctionVoiceButtons.remove(buttonName) != nil {
+            _ = onFunctionVoice?(false)
+            return
+        }
         if !pressed, repeatTimers[buttonName] != nil {
             stopKeyRepeat(buttonName)
             return
@@ -854,8 +861,9 @@ class RemoteInputHandler {
                     let work = DispatchWorkItem { [weak self] in
                         guard let self = self, self.buttonState[buttonName] == true else { return }
                         self.repeatKeyPending.removeValue(forKey: buttonName)
-                        self.startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
-                                            delay: delay, interval: interval)
+                        self.startRepeatOrFunctionVoice(
+                            buttonName, tapKey: tapKey, keys: keys,
+                            delay: delay, interval: interval)
                     }
                     repeatKeyPending[buttonName] = work
                     DispatchQueue.main.asyncAfter(
@@ -863,8 +871,9 @@ class RemoteInputHandler {
                         execute: work
                     )
                 } else {
-                    startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
-                                   delay: delay, interval: interval)
+                    startRepeatOrFunctionVoice(
+                        buttonName, tapKey: tapKey, keys: keys,
+                        delay: delay, interval: interval)
                 }
             } else {
                 stopKeyRepeat(buttonName)
@@ -1231,6 +1240,22 @@ class RemoteInputHandler {
         // `.repeatKey`: the press itself is the first character, so the key goes down NOW and holds.
         startHeldKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
                            delay: delay, interval: interval, pressNow: true)
+    }
+
+    private func startRepeatOrFunctionVoice(
+        _ buttonName: String,
+        tapKey: String,
+        keys: String,
+        delay: Double,
+        interval: Double
+    ) {
+        let normalized = keys.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["fn", "function", "globe"].contains(normalized),
+           onFunctionVoice?(true) == true {
+            bridgedFunctionVoiceButtons.insert(buttonName)
+            return
+        }
+        startKeyRepeat(buttonName, tapKey: tapKey, keys: keys, delay: delay, interval: interval)
     }
 
     /// Hold a keystroke DOWN and let it auto-repeat as a GENUINE held key — not the old rapid
@@ -1706,6 +1731,9 @@ class RemoteInputHandler {
         // was sent, so there is nothing to close.
         pushToTalkPending.removeValue(forKey: buttonName)?.cancel()
         repeatKeyPending.removeValue(forKey: buttonName)?.cancel()
+        if bridgedFunctionVoiceButtons.remove(buttonName) != nil {
+            _ = onFunctionVoice?(false)
+        }
         if let keys = pushToTalkOpen.removeValue(forKey: buttonName) {
             Keys.synthesize(keys)
         }

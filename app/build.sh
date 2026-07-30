@@ -17,6 +17,7 @@ SWIFT_FILES=(
     "NativePushToTalk.swift"
     "BuiltinMicFeeder.swift"
     "CursorController.swift"
+    "VirtualHIDInput.swift"
     "FocusFollowsCursor.swift"
     "MediaController.swift"
     "MediaKeyInterceptor.swift"
@@ -36,12 +37,14 @@ SWIFT_FILES=(
     "DeviceInfo.swift"
     "AccelCurveView.swift"
     "SettingsView.swift"
+    "BehaviorSettingsView.swift"
     "SettingsWindow.swift"
     "RemoteView.swift"
     "LayoutView.swift"
     # --- Config engine integration (this fork) ---
     "KeyMap.swift"
     "MacActionExecutor.swift"
+    "RDPVoiceBridge.swift"
     "Spaces.swift"
     "WindowControl.swift"
     "Brightness.swift"
@@ -74,11 +77,12 @@ fi
 
 echo "Using SDK: $SDK_PATH"
 
-# Detect architecture
-ARCH=$(uname -m)
-if [ "$ARCH" == "arm64" ]; then
+# Detect hardware architecture even when the terminal itself is running under Rosetta.
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || echo 0)" = "1" ]; then
+    ARCH="arm64"
     TARGET="arm64-apple-macosx13.0"
 else
+    ARCH="x86_64"
     TARGET="x86_64-apple-macosx13.0"
 fi
 
@@ -88,6 +92,7 @@ echo "Building for: $TARGET"
 # into the Swift binary: C owns the C11 atomics of the shared-memory ABI (see
 # mic/router/SiriRemoteMicRingWriter.c for the pattern this follows).
 clang -c -O2 -Wall -Wextra -Werror \
+    -arch "$ARCH" \
     -isysroot "$SDK_PATH" \
     -mmacosx-version-min=13.0 \
     BuiltinMicRingWriter.c \

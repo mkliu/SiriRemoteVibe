@@ -29,6 +29,8 @@ class CursorController {
     // passed in is already fully speed/accel-scaled by TouchHandler — no extra scaling here.
     private var accumX: CGFloat = 0
     private var accumY: CGFloat = 0
+    private var virtualButtons: UInt8 = 0
+    private var dragViaVirtualHID: Bool?
 
     /// Reset the sub-pixel accumulator (call at the start of each touch so a stale fraction from the
     /// previous gesture doesn't carry over).
@@ -158,6 +160,18 @@ class CursorController {
         accumX -= moveX
         accumY -= moveY
 
+        if dragViaVirtualHID == true {
+            _ = VirtualHIDInput.shared.move(
+                deltaX: Int(moveX), deltaY: Int(moveY), buttons: virtualButtons)
+            return
+        }
+        if dragViaVirtualHID == nil,
+           VirtualHIDInput.shared.move(
+               deltaX: Int(moveX), deltaY: Int(moveY), buttons: virtualButtons
+           ) {
+            return
+        }
+
         // Current position in global Quartz coords (top-left origin).
         let pos = CGEvent(source: nil)?.location ?? .zero
         let target = clampToDisplays(CGPoint(x: pos.x + moveX, y: pos.y + moveY), from: pos)
@@ -169,6 +183,12 @@ class CursorController {
     }
 
     func performClick() {
+        if VirtualHIDInput.shared.setButtons(virtualButtons | 0x01) {
+            usleep(10000)
+            _ = VirtualHIDInput.shared.setButtons(virtualButtons)
+            return
+        }
+
         let currentPosition = CGEvent(source: nil)?.location ?? .zero
 
         // Track click count so consecutive clicks within the system double-click interval register
@@ -200,6 +220,13 @@ class CursorController {
     }
 
     func mouseDown() {
+        virtualButtons |= 0x01
+        if VirtualHIDInput.shared.setButtons(virtualButtons) {
+            dragViaVirtualHID = true
+            return
+        }
+        dragViaVirtualHID = false
+
         let currentPosition = CGEvent(source: nil)?.location ?? .zero
         guard let event = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: currentPosition, mouseButton: .left) else {
             return
@@ -208,6 +235,14 @@ class CursorController {
     }
 
     func mouseUp() {
+        virtualButtons &= ~0x01
+        if dragViaVirtualHID == true {
+            _ = VirtualHIDInput.shared.setButtons(virtualButtons)
+            dragViaVirtualHID = nil
+            return
+        }
+        dragViaVirtualHID = nil
+
         let currentPosition = CGEvent(source: nil)?.location ?? .zero
         guard let event = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: currentPosition, mouseButton: .left) else {
             return
@@ -218,6 +253,12 @@ class CursorController {
     /// Preserve the original scroll event path used by base-layer circular scrolling and
     /// two-finger scrolling. Native-horizontal compatibility must not change this behavior.
     func scroll(deltaX: Int32, deltaY: Int32) {
+        if VirtualHIDInput.shared.scroll(
+            deltaX: Int(deltaX), deltaY: Int(deltaY), buttons: virtualButtons
+        ) {
+            return
+        }
+
         guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: deltaY, wheel2: deltaX, wheel3: 0) else {
             return
         }
@@ -227,6 +268,14 @@ class CursorController {
     /// A separate fluid event path used only by Layer 1's horizontal circular gesture. Layer 0
     /// deliberately stays on the original `scroll(deltaX:deltaY:)` path above.
     func scrollContinuousHorizontal(deltaX: Int32, phase: ContinuousScrollPhase) {
+        if VirtualHIDInput.shared.isReady {
+            if phase != .ended {
+                _ = VirtualHIDInput.shared.scroll(
+                    deltaX: Int(deltaX), deltaY: 0, buttons: virtualButtons)
+            }
+            return
+        }
+
         guard let event = CGEvent(
             scrollWheelEvent2Source: nil,
             units: .pixel,

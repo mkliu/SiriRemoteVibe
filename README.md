@@ -90,3 +90,16 @@ is retained in [`NOTICE`](NOTICE).
 
 SiriRemoteVibe is licensed under **GPL-3.0-or-later**. Third-party notices for HyperVibe,
 BlackHole, and Opus are retained in [`NOTICE`](NOTICE) and the corresponding `mic/` directories.
+## Optional Universal Control input
+
+SiriRemoteVibe can route its relative mouse and keyboard reports through an existing
+Karabiner-Elements VirtualHID driver so the remote follows Apple's Universal Control pointer onto
+an iPad. This setup is optional and disabled by default.
+
+1. Install and activate Karabiner-Elements 15.9 or another release using VirtualHIDDevice 6.8.0.
+2. Run `tools/install-virtualhid-helper.sh` once. The installer requests one administrator approval
+   and installs a persistent, UID-restricted helper.
+3. Enable **Behavior → Cross-Device Input** in SiriRemoteVibe Settings.
+
+Without the helper, or when the option is disabled, SiriRemoteVibe continues using its normal local
+CGEvent backend.

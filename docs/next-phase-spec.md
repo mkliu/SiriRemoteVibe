@@ -45,38 +45,58 @@ device-level relative HID motion, not ordinary synthetic absolute `CGEvent` move
   Monitoring/Post Event approval. It is deprecated but still present in the macOS SDK and should be
   tested before committing to a DriverKit dependency.
 
+### Probe result (2026-07-30)
+
+`tools/universal_control_relative_probe.c` opened `IOHIDSystem` successfully and every
+`IOHIDPostEvent` call returned `KERN_SUCCESS`.
+
+- On the Mac desktop, relative events moved the cursor normally.
+- Repeated leftward events from the Mac's Universal Control edge stopped at the edge with no handoff
+  animation and did not enter the iPad.
+- After the cursor was moved to the iPad with Apple's trackpad, the same relative events still
+  returned success but produced no movement on the iPad.
+
+Conclusion: the legacy HIDSystem event path is accepted by the local Mac window server but filtered
+out of Universal Control. Do not integrate it as a pointer backend. A real virtual HID device
+(DriverKit or an already-authorized third-party virtual HID driver) is required for further work.
+
 ### Experiments, in order
 
-1. **Legacy relative HIDSystem probe**
+1. **Legacy relative HIDSystem probe — completed, not viable**
    - Build a standalone signed diagnostic using `IOHIDParamConnect` and `IOHIDPostEvent`.
    - Post `NX_MOUSEMOVED` with `mouseMove.dx/dy` and
      `kIOHIDSetRelativeCursorPosition | kIOHIDPostHIDManagerEvent`.
    - Confirm ordinary Mac pointer movement first.
    - With Universal Control active, push repeatedly across the configured Mac edge.
    - Record return values, TCC prompts, and whether the iPad cursor appears.
+   - Build the checked-in diagnostic with `tools/build-universal-control-probe.sh`.
+   - Run the emitted binary as `PATH_TO_PROBE dx dy count interval_us`.
 
-2. **CGEvent delta probe**
+2. **CGEvent delta probe — optional negative control only**
    - As a negative-control experiment, post a mouse event with both an absolute edge location and
      `mouseEventDeltaX/Y`.
    - Do not merge this path unless it demonstrably crosses to the iPad.
 
-3. **Virtual HID driver fallback**
-   - If both user-space probes fail, evaluate
-     `Karabiner-DriverKit-VirtualHIDDevice` as an optional integration.
-   - Prefer communicating with an already installed compatible driver over embedding a new system
-     extension.
-   - If SiriRemoteVibe must ship its own driver, document Apple entitlement requirements, signing,
-     installation approval, recovery, and release implications before implementation.
+3. **Karabiner VirtualHID backend — validated and integrated as an option**
+   - Karabiner-Elements 15.9.0 uses VirtualHIDDevice 6.8.0
+     (`c946e1458e8c1692a39511e62b8c0408928a0aa8`).
+   - Relative pointing reports crossed the Mac's left Universal Control edge and continued moving
+     on the iPad.
+   - Apple ANSI keyboard reports (`05ac:024f`) typed `vhid` into an iPad text field without opening
+     Keyboard Setup Assistant.
+   - A persistent root helper now owns the Karabiner connection and accepts pointer/keyboard
+     reports only from the UID recorded at installation.
+   - `settings.universalControlInputEnabled` is off by default. Install the optional helper once
+     with `tools/install-virtualhid-helper.sh`; ordinary users retain the existing CGEvent path.
 
-### Architecture if a relative path succeeds
+### Implemented architecture
 
-- Add a `PointerBackend` protocol:
-  - `CGEventPointerBackend`: current absolute path and multi-display behavior.
-  - `RelativeHIDPointerBackend`: relative device-level motion.
-- Keep clicks, dragging, and scrolling separate from movement backend selection.
-- Select the relative backend only when initialization succeeds; surface failure explicitly in the
-  Settings UI rather than silently falling back while claiming Universal Control support.
-- Never remove the existing CGEvent backend; it is the portable default.
+- `VirtualHIDInput` connects to the optional root helper over a local Unix-domain socket.
+- Relative movement, buttons, wheels, ordinary keystrokes, held keys, and native app switching use
+  VirtualHID reports while the option is enabled and connected.
+- The helper pins Karabiner VirtualHIDDevice 6.8.0 and identifies its keyboard as Apple ANSI.
+- The Behavior settings page shows helper state and keeps the feature explicitly opt-in.
+- Failed initialization is logged and input safely remains on the existing CGEvent backend.
 
 ### Acceptance criteria
 

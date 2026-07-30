@@ -34,6 +34,9 @@
     // display: raising one of those changes nothing you can see, whereas doing this to overlapping
     // windows would reshuffle them as the pointer crossed — and macOS cannot focus without raising.
     "focusFollowsCursor": false,
+    // Optional cross-device backend. Requires Karabiner-Elements plus the one-time helper install:
+    // tools/install-virtualhid-helper.sh
+    "universalControlInputEnabled": false,
     // Circular scroll (iPod wheel): circle a finger on the OUTER ring to scroll.
     "circularScroll": {
       "enabled": true,

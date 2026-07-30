@@ -49,6 +49,8 @@ public struct Config: Equatable {
         /// window owns its whole Space, so focusing it raises nothing and disturbs no window
         /// stack. Off by default: it changes which app receives input.
         public var focusFollowsCursor: Bool
+        public var rdpVoiceBridgeEnabled: Bool
+        public var universalControlInputEnabled: Bool
         public var gestures: GestureSettings
         public var smartBack: SmartBackSettings
         public var selectHold: SelectHoldSettings
@@ -232,7 +234,7 @@ extension Config.Settings: Decodable {
         case doubleTapWindow
         case spacesModeWindow
         case findCursorEnabled
-        case focusFollowsCursor
+        case focusFollowsCursor, rdpVoiceBridgeEnabled, universalControlInputEnabled
         case gestures, smartBack, selectHold, appSwitchProfiles, layerActivation
     }
     public init(from decoder: Decoder) throws {
@@ -261,6 +263,10 @@ extension Config.Settings: Decodable {
         spacesModeWindow = try c.decodeIfPresent(Double.self, forKey: .spacesModeWindow) ?? 5.0
         findCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .findCursorEnabled) ?? true
         focusFollowsCursor = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsCursor) ?? false
+        rdpVoiceBridgeEnabled = try c.decodeIfPresent(
+            Bool.self, forKey: .rdpVoiceBridgeEnabled) ?? false
+        universalControlInputEnabled = try c.decodeIfPresent(
+            Bool.self, forKey: .universalControlInputEnabled) ?? false
         gestures = try c.decodeIfPresent(GestureSettings.self, forKey: .gestures) ?? .default
         smartBack = try c.decodeIfPresent(SmartBackSettings.self, forKey: .smartBack) ?? .default
         selectHold = try c.decodeIfPresent(SelectHoldSettings.self, forKey: .selectHold) ?? .default
@@ -345,6 +351,8 @@ extension Config.Settings: Encodable {
         try c.encode(spacesModeWindow, forKey: .spacesModeWindow)
         try c.encode(findCursorEnabled, forKey: .findCursorEnabled)
         try c.encode(focusFollowsCursor, forKey: .focusFollowsCursor)
+        try c.encode(rdpVoiceBridgeEnabled, forKey: .rdpVoiceBridgeEnabled)
+        try c.encode(universalControlInputEnabled, forKey: .universalControlInputEnabled)
         try c.encode(gestures, forKey: .gestures)
         try c.encode(smartBack, forKey: .smartBack)
         try c.encode(selectHold, forKey: .selectHold)

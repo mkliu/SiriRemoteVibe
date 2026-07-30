@@ -26,6 +26,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var touchMonitor: TouchMonitorWindowController?
     private var focusFollower: FocusFollowsCursor?
     private var holdHUD: HoldProgressHUD?
+    private var rdpVoiceBridge: RDPVoiceBridge?
+    private var focusFollowerWasEnabled = false
+    private var isRDPVoiceBridgeActive = false
     /// Last connection state the HUD reflected — nil until the first callback, so the initial
     /// connect still announces itself. Guards against one physical connect showing several cards.
     private var lastConnectedState: Bool?
@@ -34,6 +37,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var builtinMicFeeder: BuiltinMicFeeder?
     /// Mirror of the tune flag — the shake→highlight path is gated on this (see `applyTune`).
     private var findCursorEnabled = true
+    private var rdpVoiceBridgeEnabled = false
     private var ringAppSwitchesRemote = false
     private var lastRemoteAppSwitchStep: CFTimeInterval = 0
     private var activeAppSwitchProfile = AppSwitchProfile.defaults["default"]!
@@ -431,6 +435,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         focusFollower = FocusFollowsCursor()
         applyTune(model.tune)   // touchHandler + remoteInputHandler now exist — push the tuning
         applyBehaviorSettings(config.settings)
+        let voiceBridge = RDPVoiceBridge()
+        rdpVoiceBridge = voiceBridge
+        voiceBridge.onFinished = { [weak self] in
+            guard let self else { return }
+            self.isRDPVoiceBridgeActive = false
+            self.focusFollower?.enabled = self.focusFollowerWasEnabled
+        }
+        remoteInputHandler?.onFunctionVoice = { [weak self, weak voiceBridge] pressed in
+            guard let self, let voiceBridge else { return false }
+            if pressed {
+                guard self.rdpVoiceBridgeEnabled else { return false }
+                self.focusFollowerWasEnabled = self.focusFollower?.enabled ?? false
+                self.focusFollower?.enabled = false
+                self.isRDPVoiceBridgeActive = true
+                let started = voiceBridge.begin()
+                if !started {
+                    self.isRDPVoiceBridgeActive = false
+                    self.focusFollower?.enabled = self.focusFollowerWasEnabled
+                }
+                return started
+            }
+            guard self.isRDPVoiceBridgeActive else { return false }
+            voiceBridge.end()
+            return true
+        }
         remoteInputHandler?.onButtonActivity = { [weak self] in
             self?.touchHandler?.tryReconnectTrackpad()
         }
@@ -529,6 +558,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteInputHandler?.spacesModeWindow = t.spacesModeWindow
         findCursorEnabled = t.findCursorEnabled
         focusFollower?.enabled = t.focusFollowsCursor
+        rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
     }
 
     private func applyBehaviorSettings(_ settings: Config.Settings) {
@@ -538,6 +568,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         SmartBack.configure(settings.smartBack)
         appSwitchProfiles = settings.appSwitchProfiles
         remoteAppSwitchStepInterval = settings.gestures.ringAppSwitch.remoteStepInterval
+        VirtualHIDInput.shared.configure(enabled: settings.universalControlInputEnabled)
     }
 
     private static func appSwitchModifier(_ value: String) -> NativeAppSwitcher.Modifier {
@@ -601,6 +632,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             s.spacesModeWindow = t.spacesModeWindow
             s.findCursorEnabled = t.findCursorEnabled
             s.focusFollowsCursor = t.focusFollowsCursor
+            s.rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
             s.circularScroll = t.circularConfig
         }
         // No change (e.g. this fire came from a hot-reload re-seed) → don't churn the file.
@@ -617,6 +649,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// in the Dock) opens the Settings window. This is the reliable way to reach the UI when the
     /// menu-bar icon is hidden — e.g. squeezed behind the notch on a crowded menu bar.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !isRDPVoiceBridgeActive else { return false }
         settingsWindow?.show()
         return true
     }
@@ -642,6 +675,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // termination. Anything system-visible has to be undone on this thread, now.
         remoteInputHandler?.setRemoteDevice(nil)
         remoteInputHandler?.endStickyDrag()
+        rdpVoiceBridge?.cancel()
         NativeAppSwitcher.commit()
 
         // Flush a debounced tune write instead of letting it die with the process. config.jsonc is

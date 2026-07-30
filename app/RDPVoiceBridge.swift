@@ -1,0 +1,189 @@
+import AppKit
+import QuartzCore
+
+final class RDPVoiceBridge {
+    var onFinished: (() -> Void)?
+
+    private var panel: NSPanel?
+    private var textView: NSTextView?
+    private var targetApp: NSRunningApplication?
+    private var fnDown: Keys.HeldKey?
+    private var fnStartWork: DispatchWorkItem?
+    private var completionTimer: Timer?
+    private var releasedAt: CFTimeInterval?
+    private var lastText = ""
+    private var lastChangeAt: CFTimeInterval = 0
+
+    private static let remoteBundleIDs: Set<String> = [
+        "com.microsoft.rdc.macos",
+        "com.microsoft.rdc.mac"
+    ]
+
+    func begin() -> Bool {
+        guard panel == nil,
+              let app = NSWorkspace.shared.frontmostApplication,
+              let bundleID = app.bundleIdentifier,
+              Self.remoteBundleIDs.contains(bundleID)
+        else { return false }
+
+        targetApp = app
+        let (panel, textView) = makePanel()
+        self.panel = panel
+        self.textView = textView
+        lastText = ""
+        lastChangeAt = CACurrentMediaTime()
+        releasedAt = nil
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(textView)
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.panel != nil else { return }
+            self.panel?.makeFirstResponder(self.textView)
+            self.fnDown = Keys.holdBegin("fn", route: .local)
+        }
+        fnStartWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+        return true
+    }
+
+    func end() {
+        guard panel != nil else { return }
+        fnStartWork?.cancel()
+        fnStartWork = nil
+        if let fnDown {
+            Keys.holdEnd(fnDown)
+            self.fnDown = nil
+        }
+        releasedAt = CACurrentMediaTime()
+        startCompletionTimer()
+    }
+
+    func cancel() {
+        fnStartWork?.cancel()
+        fnStartWork = nil
+        completionTimer?.invalidate()
+        completionTimer = nil
+        if let fnDown {
+            Keys.holdEnd(fnDown)
+            self.fnDown = nil
+        }
+        panel?.orderOut(nil)
+        panel = nil
+        textView = nil
+        targetApp = nil
+        releasedAt = nil
+        onFinished?()
+    }
+
+    private func makePanel() -> (NSPanel, NSTextView) {
+        let size = NSSize(width: 460, height: 150)
+        let panel = NSPanel(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        panel.title = "Voice Input → Windows"
+        panel.level = .floating
+        panel.hidesOnDeactivate = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        panel.isReleasedWhenClosed = false
+
+        let scroll = NSScrollView(frame: NSRect(x: 16, y: 16, width: 428, height: 105))
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+        let textView = NSTextView(frame: scroll.bounds)
+        textView.font = .systemFont(ofSize: 18)
+        textView.isEditable = true
+        textView.isSelectable = true
+        textView.textContainerInset = NSSize(width: 8, height: 8)
+        scroll.documentView = textView
+        panel.contentView?.addSubview(scroll)
+
+        if let screen = NSScreen.main {
+            let frame = screen.visibleFrame
+            panel.setFrameOrigin(NSPoint(
+                x: frame.midX - size.width / 2,
+                y: frame.maxY - size.height - 48
+            ))
+        } else {
+            panel.center()
+        }
+        return (panel, textView)
+    }
+
+    private func startCompletionTimer() {
+        completionTimer?.invalidate()
+        let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] timer in
+            self?.checkForCompletion(timer: timer)
+        }
+        completionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func checkForCompletion(timer: Timer) {
+        guard let textView, let releasedAt else {
+            timer.invalidate()
+            return
+        }
+        let now = CACurrentMediaTime()
+        let text = textView.string
+        if text != lastText {
+            lastText = text
+            lastChangeAt = now
+        }
+
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let settled = !clean.isEmpty && !textView.hasMarkedText()
+            && now - lastChangeAt >= 0.25
+        if settled {
+            timer.invalidate()
+            completionTimer = nil
+            deliver(clean)
+        } else if now - releasedAt >= 5 {
+            timer.invalidate()
+            completionTimer = nil
+            if clean.isEmpty {
+                cancel()
+            } else {
+                deliver(clean)
+            }
+        }
+    }
+
+    private func deliver(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+
+        panel?.orderOut(nil)
+        panel = nil
+        textView = nil
+        releasedAt = nil
+
+        guard let app = targetApp else {
+            onFinished?()
+            return
+        }
+        targetApp = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard app.activate(options: [.activateAllWindows]) else {
+                NSLog("[siriRemote] RDP voice delivery cancelled: target activation failed")
+                self?.onFinished?()
+                return
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                guard NSWorkspace.shared.frontmostApplication?.processIdentifier
+                        == app.processIdentifier else {
+                    NSLog("[siriRemote] RDP voice delivery cancelled: target is not frontmost")
+                    self?.onFinished?()
+                    return
+                }
+                Keys.synthesize("ctrl+v", route: .local)
+                self?.onFinished?()
+            }
+        }
+    }
+}

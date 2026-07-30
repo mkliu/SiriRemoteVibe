@@ -88,11 +88,21 @@ enum Keys {
     /// One reused event source for the ~66/s hold-repeat ticks — allocating a fresh `CGEventSource`
     /// every tick is avoidable churn on a cadence meant to match the keyboard. Used by `holdRepeat`.
     private static let sharedSource = CGEventSource(stateID: .combinedSessionState)
+    enum Route {
+        case automatic
+        case local
+    }
 
-    static func synthesize(_ combo: String) {
+    struct HeldKey {
+        let combo: KeyMap.Combo
+        let route: Route
+    }
+
+    static func synthesize(_ combo: String, route: Route = .automatic) {
         guard let parsed = KeyMap.parse(combo) else {
             NSLog("[siriRemote] unknown keystroke '\(combo)'"); return
         }
+        if route == .automatic, VirtualHIDInput.shared.synthesize(parsed) { return }
 
         let src = CGEventSource(stateID: .combinedSessionState)
         var f: CGEventFlags = []
@@ -140,9 +150,12 @@ enum Keys {
     /// Press a combo DOWN and leave it held — modifiers and the main key stay down. Returns the
     /// parsed combo so the caller drives `holdRepeat`/`holdEnd` without re-parsing. Pair EVERY
     /// `holdBegin` with exactly one `holdEnd`, or the key sticks down.
-    static func holdBegin(_ combo: String) -> KeyMap.Combo? {
+    static func holdBegin(_ combo: String, route: Route = .automatic) -> HeldKey? {
         guard let parsed = KeyMap.parse(combo) else {
             NSLog("[siriRemote] unknown keystroke '\(combo)'"); return nil
+        }
+        if route == .automatic, VirtualHIDInput.shared.keyDown(parsed) {
+            return HeldKey(combo: parsed, route: .automatic)
         }
         let src = CGEventSource(stateID: .combinedSessionState)
         var f: CGEventFlags = []
@@ -158,13 +171,18 @@ enum Keys {
             down?.flags = f
             down?.post(tap: .cghidEventTap)
         }
-        return parsed
+        return HeldKey(combo: parsed, route: .local)
     }
 
     /// Re-fire the held main key as a genuine OS-style auto-repeat: the key stays DOWN and the event
     /// carries `kCGKeyboardEventAutorepeat = 1`, exactly like a real keyboard holding a key. The
     /// modifiers are NOT re-pressed — they are already held from `holdBegin`.
-    static func holdRepeat(_ parsed: KeyMap.Combo) {
+    static func holdRepeat(_ held: HeldKey) {
+        let parsed = held.combo
+        if held.route == .automatic {
+            _ = VirtualHIDInput.shared.keyDown(parsed)
+            return
+        }
         guard let mainKey = parsed.mainKey else { return }  // modifier-only chord: nothing to repeat
         let e = CGEvent(keyboardEventSource: sharedSource, virtualKey: mainKey, keyDown: true)
         e?.flags = parsed.flags
@@ -174,7 +192,12 @@ enum Keys {
 
     /// Release a held combo: main key up, then modifiers up in reverse order. This is the ONLY thing
     /// that lifts a held key, so it must run on every teardown path.
-    static func holdEnd(_ parsed: KeyMap.Combo) {
+    static func holdEnd(_ held: HeldKey) {
+        let parsed = held.combo
+        if held.route == .automatic {
+            _ = VirtualHIDInput.shared.keyUp()
+            return
+        }
         let src = CGEventSource(stateID: .combinedSessionState)
         var f = parsed.flags
         if let mainKey = parsed.mainKey {
@@ -195,6 +218,7 @@ enum Keys {
 enum NativeAppSwitcher {
     private static let source = CGEventSource(stateID: .hidSystemState)
     private static var activeModifier: Modifier?
+    private static var activeViaVirtualHID = false
 
     enum Modifier {
         case command
@@ -215,6 +239,13 @@ enum NativeAppSwitcher {
                 return CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)
             }
         }
+
+        var hidMask: UInt8 {
+            switch self {
+            case .command: return 0x08
+            case .option: return 0x04
+            }
+        }
     }
 
     static func step(
@@ -223,6 +254,26 @@ enum NativeAppSwitcher {
         reverseFlags: CGEventFlags = CGEventFlags(
             rawValue: CGEventFlags.maskShift.rawValue | 0x2)
     ) {
+        let canUseVirtualHID = VirtualHIDInput.shared.isReady
+        if activeModifier != nil && activeViaVirtualHID != canUseVirtualHID {
+            commit()
+        }
+
+        var hidModifiers = modifier.hidMask
+        if direction < 0 {
+            if reverseFlags.contains(.maskShift) { hidModifiers |= 0x02 }
+            if reverseFlags.contains(.maskControl) { hidModifiers |= 0x01 }
+            if reverseFlags.contains(.maskAlternate) { hidModifiers |= 0x04 }
+            if reverseFlags.contains(.maskCommand) { hidModifiers |= 0x08 }
+        }
+        if canUseVirtualHID,
+           VirtualHIDInput.shared.keyboard(modifiers: hidModifiers, usage: 0x2b) {
+            _ = VirtualHIDInput.shared.keyboard(modifiers: modifier.hidMask, usage: 0)
+            activeModifier = modifier
+            activeViaVirtualHID = true
+            return
+        }
+
         guard let source else { return }
         if activeModifier != modifier {
             commit()
@@ -255,6 +306,12 @@ enum NativeAppSwitcher {
     }
 
     static func commit() {
+        if activeViaVirtualHID {
+            _ = VirtualHIDInput.shared.keyUp()
+            activeViaVirtualHID = false
+            activeModifier = nil
+            return
+        }
         guard let modifier = activeModifier, let source else { return }
         let modifierUp = CGEvent(
             keyboardEventSource: source,
@@ -314,21 +371,36 @@ enum SmartBack {
 enum Mouse {
     static func perform(_ op: String, payload: EventPayload?) {
         switch op {
-        case "click":      click(.left)
-        case "rightclick": click(.right)
+        case "click":
+            if !virtualClick(buttons: 0x01) { click(.left) }
+        case "rightclick":
+            if !virtualClick(buttons: 0x02) { click(.right) }
         case "move":
             guard case let .delta(dx, dy)? = payload else { return }
+            if VirtualHIDInput.shared.move(
+                deltaX: Int(dx.rounded()), deltaY: Int(dy.rounded()), buttons: 0
+            ) { return }
             let cur = NSEvent.mouseLocation
             let to = CGPoint(x: cur.x + dx, y: cur.y - dy) // AppKit y-up → CG y-down
             CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
                     mouseCursorPosition: to, mouseButton: .left)?.post(tap: .cghidEventTap)
         case "scroll":
             guard case let .delta(dx, dy)? = payload else { return }
+            if VirtualHIDInput.shared.scroll(
+                deltaX: Int(dx.rounded()), deltaY: Int(dy.rounded())
+            ) { return }
             CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
                     wheel1: Int32(dy), wheel2: Int32(dx), wheel3: 0)?.post(tap: .cghidEventTap)
         default:
             NSLog("[siriRemote] unknown mouse op '\(op)'")
         }
+    }
+
+    private static func virtualClick(buttons: UInt8) -> Bool {
+        guard VirtualHIDInput.shared.setButtons(buttons) else { return false }
+        usleep(10_000)
+        _ = VirtualHIDInput.shared.setButtons(0)
+        return true
     }
 
     private static func click(_ button: CGMouseButton) {

@@ -21,7 +21,11 @@ struct SettingsView: View {
     @State private var launchAtLogin = LaunchAtLogin.state.isOn
     @State private var launchAtLoginError: String?
 
-    private enum Tab: String, CaseIterable { case tuning = "Tuning", layout = "Layout" }
+    private enum Tab: String, CaseIterable {
+        case tuning = "Tuning"
+        case behavior = "Behavior"
+        case layout = "Layout"
+    }
     @State private var tab: Tab = .tuning
 
     var body: some View {
@@ -42,14 +46,17 @@ struct SettingsView: View {
                     footerSection
                 }
                 .formStyle(.grouped)
+            case .behavior:
+                if let config = model.config {
+                    BehaviorSettingsView(config: config, onSave: saveConfig)
+                } else {
+                    Spacer()
+                    Text("Loading config…").foregroundStyle(.secondary)
+                    Spacer()
+                }
             case .layout:
                 if let config = model.config {
-                    LayoutView(config: config, onSave: { newConfig in
-                        // Atomic, validated write → hot-reloads → refreshes model.config. A failed
-                        // write (invalid config / permissions) leaves the old file intact; log it.
-                        do { try ConfigStore.save(newConfig) }
-                        catch { NSLog("[siriRemote] config save failed: \(error)") }
-                    })
+                    LayoutView(config: config, onSave: saveConfig)
                 } else {
                     Spacer()
                     Text("Loading config…").foregroundStyle(.secondary)
@@ -59,7 +66,7 @@ struct SettingsView: View {
         }
         // Flexible height (not fixed) so the window can be shrunk to fit smaller displays — the
         // inner ScrollView/Form then scroll instead of the content being clipped.
-        .frame(width: tab == .layout ? 900 : 452)
+        .frame(width: tab == .layout ? 900 : (tab == .behavior ? 620 : 452))
         .frame(minHeight: 480, idealHeight: 900, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: tab)
         // Polling start/stop lives in SettingsWindowController — `.onDisappear` never fires for
@@ -70,9 +77,15 @@ struct SettingsView: View {
             device.refresh()
             launchAtLogin = LaunchAtLogin.state.isOn
         }
+
         // The remote can connect/disconnect while the window is open; refresh so battery and the
         // interface map do not go stale.
         .onChange(of: model.connected) { _ in device.refresh() }
+    }
+
+    private func saveConfig(_ newConfig: Config) {
+        do { try ConfigStore.save(newConfig) }
+        catch { NSLog("[siriRemote] config save failed: \(error)") }
     }
 
     // MARK: - Tab switcher
@@ -328,10 +341,13 @@ struct SettingsView: View {
                    value: $model.tune.spacesModeWindow, range: 2.0...15.0,
                    minIcon: "hare.fill", maxIcon: "tortoise.fill",
                    display: { String(format: "%.0fs", $0) })
+            Toggle(isOn: $model.tune.rdpVoiceBridgeEnabled) {
+                rowLabel("RDP voice input bridge", "mic.and.signal.meter")
+            }
         } header: {
             Text("Buttons")
         } footer: {
-            Text("Long-press time: how long to hold a button before its \u{201C}.hold\u{201D} fires. Double-tap speed: the window for a second tap to trigger a \u{201C}.double\u{201D} binding instead of a second single press. Spaces Mode timeout: after long-pressing ring-up to arm desktop switching, how long without a left/right switch before it disarms.")
+            Text("RDP voice input bridge captures local WeType or Doubao voice text, then pastes it into Windows App. Turn it off to send Fn directly. Other controls tune long-press, double-tap, and Spaces Mode timing.")
         }
     }
 
