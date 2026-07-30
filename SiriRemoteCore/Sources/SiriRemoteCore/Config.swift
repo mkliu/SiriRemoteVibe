@@ -10,6 +10,9 @@ public struct Config: Equatable {
     public struct Settings: Equatable {
         public var defaultMode: String
         public var swipeVelocity: Double
+        public var swipeDistance: Double
+        public var swipeDuration: Double
+        public var swipeAxisRatio: Double
         public var cursorSpeed: Double
         public var cursorDeadzone: Double
         public var circularScroll: CircularScrollConfig
@@ -46,6 +49,11 @@ public struct Config: Equatable {
         /// window owns its whole Space, so focusing it raises nothing and disturbs no window
         /// stack. Off by default: it changes which app receives input.
         public var focusFollowsCursor: Bool
+        public var gestures: GestureSettings
+        public var smartBack: SmartBackSettings
+        public var selectHold: SelectHoldSettings
+        public var appSwitchProfiles: [String: AppSwitchProfile]
+        public var layerActivation: [String: LayerActivation]
     }
     public struct Mode: Equatable {
         public var inherits: String?
@@ -216,7 +224,8 @@ extension Config: Decodable {
 
 extension Config.Settings: Decodable {
     private enum K: String, CodingKey {
-        case defaultMode, swipeVelocity, cursorSpeed, cursorDeadzone, circularScroll, holdThreshold
+        case defaultMode, swipeVelocity, swipeDistance, swipeDuration, swipeAxisRatio
+        case cursorSpeed, cursorDeadzone, circularScroll, holdThreshold
         case holdThreshold2, holdThreshold3, holdCancelGrace, appWheel
         case clickRiseThreshold, pressMoveMax
         case accelMin, accelMax, accelLowSpeed, accelHighSpeed
@@ -224,11 +233,15 @@ extension Config.Settings: Decodable {
         case spacesModeWindow
         case findCursorEnabled
         case focusFollowsCursor
+        case gestures, smartBack, selectHold, appSwitchProfiles, layerActivation
     }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: K.self)
         defaultMode = try c.decode(String.self, forKey: .defaultMode)
         swipeVelocity = try c.decodeIfPresent(Double.self, forKey: .swipeVelocity) ?? 0.5
+        swipeDistance = try c.decodeIfPresent(Double.self, forKey: .swipeDistance) ?? 0.18
+        swipeDuration = try c.decodeIfPresent(Double.self, forKey: .swipeDuration) ?? 0.55
+        swipeAxisRatio = try c.decodeIfPresent(Double.self, forKey: .swipeAxisRatio) ?? 1.35
         cursorSpeed = try c.decodeIfPresent(Double.self, forKey: .cursorSpeed) ?? 0.6
         cursorDeadzone = try c.decodeIfPresent(Double.self, forKey: .cursorDeadzone) ?? 0.006
         circularScroll = try c.decodeIfPresent(CircularScrollConfig.self, forKey: .circularScroll)
@@ -248,6 +261,15 @@ extension Config.Settings: Decodable {
         spacesModeWindow = try c.decodeIfPresent(Double.self, forKey: .spacesModeWindow) ?? 5.0
         findCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .findCursorEnabled) ?? true
         focusFollowsCursor = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsCursor) ?? false
+        gestures = try c.decodeIfPresent(GestureSettings.self, forKey: .gestures) ?? .default
+        smartBack = try c.decodeIfPresent(SmartBackSettings.self, forKey: .smartBack) ?? .default
+        selectHold = try c.decodeIfPresent(SelectHoldSettings.self, forKey: .selectHold) ?? .default
+        appSwitchProfiles = try c.decodeIfPresent(
+            [String: AppSwitchProfile].self, forKey: .appSwitchProfiles
+        ) ?? AppSwitchProfile.defaults
+        layerActivation = try c.decodeIfPresent(
+            [String: LayerActivation].self, forKey: .layerActivation
+        ) ?? [:]
     }
 }
 
@@ -302,6 +324,9 @@ extension Config.Settings: Encodable {
         var c = encoder.container(keyedBy: K.self)
         try c.encode(defaultMode, forKey: .defaultMode)
         try c.encode(swipeVelocity, forKey: .swipeVelocity)
+        try c.encode(swipeDistance, forKey: .swipeDistance)
+        try c.encode(swipeDuration, forKey: .swipeDuration)
+        try c.encode(swipeAxisRatio, forKey: .swipeAxisRatio)
         try c.encode(cursorSpeed, forKey: .cursorSpeed)
         try c.encode(cursorDeadzone, forKey: .cursorDeadzone)
         try c.encode(circularScroll, forKey: .circularScroll)
@@ -320,6 +345,11 @@ extension Config.Settings: Encodable {
         try c.encode(spacesModeWindow, forKey: .spacesModeWindow)
         try c.encode(findCursorEnabled, forKey: .findCursorEnabled)
         try c.encode(focusFollowsCursor, forKey: .focusFollowsCursor)
+        try c.encode(gestures, forKey: .gestures)
+        try c.encode(smartBack, forKey: .smartBack)
+        try c.encode(selectHold, forKey: .selectHold)
+        try c.encode(appSwitchProfiles, forKey: .appSwitchProfiles)
+        try c.encode(layerActivation, forKey: .layerActivation)
     }
 }
 

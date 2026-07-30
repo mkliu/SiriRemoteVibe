@@ -419,7 +419,7 @@ struct SettingsView: View {
         } footer: {
             Text(launchAtLoginError.map { "Couldn't change it: \($0)" }
                  ?? LaunchAtLogin.note
-                 ?? "Runs HyperVibe automatically after you log in. Also listed under System Settings → General → Login Items.")
+                 ?? "Runs SiriRemoteVibe automatically after you log in. Also listed under System Settings → General → Login Items.")
                 .font(.system(size: 11))
                 .foregroundStyle(launchAtLoginError == nil ? Color.secondary : Color.red)
         }

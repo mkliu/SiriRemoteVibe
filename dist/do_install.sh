@@ -1,5 +1,5 @@
 #!/bin/bash
-# Privileged half of HyperVibe Setup.app.
+# Privileged half of SiriRemoteVibe Setup.app.
 # Installs the app and optional microphone stack, then watches coreaudiod and automatically restores
 # the previous HAL plug-in if the new one causes a CPU storm.
 set -Eeuo pipefail
@@ -20,7 +20,7 @@ WATCH_SECONDS="${SRM_WATCH_SECONDS:-25}"
 WATCH_THRESHOLD=85
 WATCH_STREAK=3
 
-for required in HyperVibe.app "HyperVibe Uninstall.app" "$DRIVER" srm_router \
+for required in SiriRemoteVibe.app "SiriRemoteVibe Uninstall.app" "$DRIVER" srm_router \
     srm_captured "$PLIST_NAME" PAYLOAD-SHA256SUMS.txt; do
     [ -e "$PAYLOAD/$required" ] || { echo "missing payload item: $required" >&2; exit 1; }
 done
@@ -73,10 +73,11 @@ fail() {
 trap fail ERR INT TERM HUP
 trap cleanup EXIT
 
-echo "→ installing HyperVibe"
-/bin/rm -rf "/Applications/HyperVibe.app" "/Applications/HyperVibe Uninstall.app"
-/bin/cp -R "$PAYLOAD/HyperVibe.app" "/Applications/HyperVibe.app"
-/bin/cp -R "$PAYLOAD/HyperVibe Uninstall.app" "/Applications/HyperVibe Uninstall.app"
+echo "→ installing SiriRemoteVibe"
+/bin/rm -rf "/Applications/HyperVibe.app" "/Applications/HyperVibe Uninstall.app" \
+    "/Applications/SiriRemoteVibe.app" "/Applications/SiriRemoteVibe Uninstall.app"
+/bin/cp -R "$PAYLOAD/SiriRemoteVibe.app" "/Applications/SiriRemoteVibe.app"
+/bin/cp -R "$PAYLOAD/SiriRemoteVibe Uninstall.app" "/Applications/SiriRemoteVibe Uninstall.app"
 
 # PacketLogger is never present in public Release assets. Personal transfer packages may include it
 # explicitly; install that copy only when the payload actually contains it.

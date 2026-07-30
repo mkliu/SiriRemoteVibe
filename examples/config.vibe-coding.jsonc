@@ -1,8 +1,12 @@
 {
   "appProfiles": {
-    "default": "global"
+    "default": "global",
+    "com.microsoft.rdc.macos": "remoteWindows"
   },
   "modes": {
+    "L1": {
+      "inherits": "global"
+    },
     "global": {
       "button.siri": {
         "action": "repeatKey",
@@ -24,29 +28,96 @@
         "label": "Escape",
         "icon": "escape"
       },
-      "swipe.left": {
-        "action": "space",
-        "to": "right",
-        "label": "Space Right",
-        "icon": "rectangle.split.3x1"
+      "button.menu": {
+        "action": "smartBack",
+        "label": "Smart Back",
+        "icon": "arrow.backward"
       },
-      "swipe.right": {
+      "button.playPause": {
+        "action": "keystroke",
+        "keys": "ctrl+tab",
+        "label": "Next Tab"
+      },
+      "L1.button.playPause": {
+        "action": "keystroke",
+        "keys": "ctrl+shift+tab",
+        "label": "Previous Tab"
+      },
+      "select": {
+        "action": "keystroke",
+        "keys": "enter",
+        "label": "Enter",
+        "icon": "return"
+      },
+      "button.tv": {
+        "action": "layer",
+        "to": "L1",
+        "label": "Function Layer",
+        "icon": "square.stack.3d.up"
+      },
+      "button.volumeDown": {
+        "action": "media",
+        "key": "voldown",
+        "label": "Volume Down"
+      },
+      "button.volumeUp": {
+        "action": "media",
+        "key": "volup",
+        "label": "Volume Up"
+      },
+      "L1.ring.left": {
         "action": "space",
         "to": "left",
         "label": "Space Left",
         "icon": "rectangle.split.3x1"
       },
-      "swipe.up": {
-        "action": "shell",
-        "command": "open -a 'Mission Control'",
+      "L1.ring.right": {
+        "action": "space",
+        "to": "right",
+        "label": "Space Right",
+        "icon": "rectangle.split.3x1"
+      },
+      "L1.ring.up": {
+        "action": "applescript",
+        "script": "tell application \"System Events\" to key code 126 using control down",
         "label": "Mission Control",
         "icon": "rectangle.3.group"
       },
-      "swipe.down": {
-        "action": "keystroke",
-        "keys": "ctrl+down",
+      "L1.ring.down": {
+        "action": "applescript",
+        "script": "tell application \"System Events\" to key code 125 using control down",
         "label": "App Expose",
         "icon": "rectangle.bottomhalf.inset.filled"
+      },
+      "swipe.left": {
+        "action": "space",
+        "to": "right",
+        "label": "Two-Finger Space Right"
+      },
+      "swipe.right": {
+        "action": "space",
+        "to": "left",
+        "label": "Two-Finger Space Left"
+      },
+      "swipe.up": {
+        "action": "applescript",
+        "script": "tell application \"System Events\" to key code 126 using control down",
+        "label": "Two-Finger Mission Control"
+      },
+      "swipe.down": {
+        "action": "applescript",
+        "script": "tell application \"System Events\" to key code 125 using control down",
+        "label": "Two-Finger App Expose"
+      }
+    },
+    "remoteWindows": {
+      "inherits": "global",
+      "button.menu": {
+        "action": "repeatKey",
+        "keys": "delete",
+        "delay": 0.3,
+        "interval": 0.045,
+        "label": "Windows Backspace"
       }
     }
   },
@@ -66,6 +137,22 @@
     "holdCancelGrace": 1.0,
     "doubleTapWindow": 0.2,
     "swipeVelocity": 0.5,
+    "swipeDistance": 0.28,
+    "swipeDuration": 0.24,
+    "swipeAxisRatio": 0.7,
+    "gestures": {
+      "twoFingerTapMaxDuration": 0.6,
+      "twoFingerTapMaxDistance": 0.12,
+      "twoFingerSwipeMaxDuration": 0.8,
+      "twoFingerSwipeMinDistance": 0.12,
+      "ringAppSwitch": {
+        "enabled": true,
+        "dwellDuration": 0.3,
+        "dwellMoveTolerance": 0.06,
+        "stepDistance": 36,
+        "remoteStepInterval": 0.18
+      }
+    },
     "spacesModeWindow": 5.0,
     "findCursorEnabled": true,
     "focusFollowsCursor": false,

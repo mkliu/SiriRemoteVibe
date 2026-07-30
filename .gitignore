@@ -3,6 +3,10 @@ app/HyperVibe
 app/HyperVibe.app/
 app/HyperVibe.icns
 app/HyperVibe.iconset/
+app/SiriRemoteVibe
+app/SiriRemoteVibe.app/
+app/SiriRemoteVibe.icns
+app/SiriRemoteVibe.iconset/
 .build/
 .swiftpm/
 mic/driver/SiriRemoteMic.driver/

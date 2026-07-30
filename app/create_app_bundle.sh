@@ -4,7 +4,7 @@
 
 set -e
 
-APP_NAME="HyperVibe"
+APP_NAME="SiriRemoteVibe"
 APP_BUNDLE="${HYPERVIBE_APP_BUNDLE_PATH:-${APP_NAME}.app}"
 BINARY_PATH="${HYPERVIBE_BINARY_PATH:-$APP_NAME}"
 APP_VERSION="${HYPERVIBE_VERSION:-1.0.0}"
@@ -36,11 +36,11 @@ mkdir -p "${APP_BUNDLE}/Contents/Resources"
 cp "$BINARY_PATH" "${APP_BUNDLE}/Contents/MacOS/$APP_NAME"
 
 # Generate the app icon if it's missing (it's a build artifact — .icns is git-ignored).
-if [ ! -f "HyperVibe.icns" ] && [ -f "tools/make_app_icon.swift" ]; then
+if [ ! -f "SiriRemoteVibe.icns" ] && [ ! -f "HyperVibe.icns" ] && [ -f "tools/make_app_icon.swift" ]; then
     echo "Generating app icon..."
     TMP_ICONSET="$(mktemp -d)/HyperVibe.iconset"
     if swift tools/make_app_icon.swift "$TMP_ICONSET" >/dev/null 2>&1 \
-        && iconutil -c icns "$TMP_ICONSET" -o "HyperVibe.icns" 2>/dev/null; then
+        && iconutil -c icns "$TMP_ICONSET" -o "SiriRemoteVibe.icns" 2>/dev/null; then
         echo "App icon generated"
     else
         echo "Icon generation skipped (swift/iconutil unavailable)"
@@ -48,11 +48,14 @@ if [ ! -f "HyperVibe.icns" ] && [ -f "tools/make_app_icon.swift" ]; then
 fi
 
 # Copy icon if it exists
-if [ -f "HyperVibe.icns" ]; then
-    cp "HyperVibe.icns" "${APP_BUNDLE}/Contents/Resources/HyperVibe.icns"
+if [ -f "SiriRemoteVibe.icns" ]; then
+    cp "SiriRemoteVibe.icns" "${APP_BUNDLE}/Contents/Resources/SiriRemoteVibe.icns"
+    echo "Icon added to app bundle"
+elif [ -f "HyperVibe.icns" ]; then
+    cp "HyperVibe.icns" "${APP_BUNDLE}/Contents/Resources/SiriRemoteVibe.icns"
     echo "Icon added to app bundle"
 elif [ -f "SiriRemote.icns" ]; then
-    cp "SiriRemote.icns" "${APP_BUNDLE}/Contents/Resources/HyperVibe.icns"
+    cp "SiriRemote.icns" "${APP_BUNDLE}/Contents/Resources/SiriRemoteVibe.icns"
     echo "Icon added to app bundle"
 fi
 
@@ -74,7 +77,7 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 	<key>CFBundleExecutable</key>
 	<string>$APP_NAME</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.hypervibe.app</string>
+	<string>com.mkliu.siriremotevibe</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
@@ -86,9 +89,9 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 	<key>CFBundleShortVersionString</key>
 	<string>$APP_VERSION</string>
 	<key>CFBundleIconFile</key>
-	<string>HyperVibe</string>
+	<string>SiriRemoteVibe</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 HyperVibe Contributors</string>
+	<string>Copyright © 2026 SiriRemoteVibe Contributors</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -96,13 +99,13 @@ cat > "${APP_BUNDLE}/Contents/Info.plist" <<EOF
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>HyperVibe needs Bluetooth access to connect to your Siri Remote trackpad.</string>
+	<string>SiriRemoteVibe needs Bluetooth access to connect to your Siri Remote trackpad.</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
-	<string>HyperVibe needs Bluetooth access to connect to your Siri Remote trackpad.</string>
+	<string>SiriRemoteVibe needs Bluetooth access to connect to your Siri Remote trackpad.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>siriRemote sends AppleScript to apps you bind (e.g. play/pause Apple Music) when the remote's buttons are pressed.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>HyperVibe plays your Mac's built-in microphone through the "Siri Remote Mic" device whenever the remote isn't transmitting voice, so apps using that device always hear live audio.</string>
+	<string>SiriRemoteVibe plays your Mac's built-in microphone through the "Siri Remote Mic" device whenever the remote isn't transmitting voice, so apps using that device always hear live audio.</string>
 </dict>
 </plist>
 EOF
@@ -125,15 +128,14 @@ chmod +x "${APP_BUNDLE}/Contents/MacOS/$APP_NAME"
 # gives a stable identity for TCC (Accessibility / Input Monitoring). Entitlements are embedded but
 # only matter under hardened runtime, so they're harmless here.
 if [ -f "HyperVibe.entitlements" ]; then
-    # Prefer a STABLE self-signed identity ("siriRemote Local Signing") so the app's TCC grants
-    # (Accessibility / Input Monitoring) survive rebuilds — ad-hoc's cdhash changes every build and
-    # macOS treats each build as a new app, forcing re-approval. Fall back to ad-hoc if absent.
+    # Prefer a STABLE self-signed identity installed in the user's login keychain so TCC grants
+    # (Accessibility / Input Monitoring) survive rebuilds. Public Release builds explicitly set
+    # HYPERVIBE_SIGN_MODE=adhoc and never depend on this machine-local identity.
     SIGN_ID="siriRemote Local Signing"
-    SIGN_KC="$HOME/Library/Keychains/siriremote-signing.keychain-db"
-    if [ "$SIGN_MODE" = "stable" ] && [ -f "$SIGN_KC" ] \
+    SIGN_KC="$HOME/Library/Keychains/login.keychain-db"
+    if [ "$SIGN_MODE" = "stable" ] \
         && security find-identity -p codesigning "$SIGN_KC" 2>/dev/null | grep -q "$SIGN_ID"; then
         echo "Signing with stable local identity ($SIGN_ID)..."
-        security unlock-keychain -p siriremote-local "$SIGN_KC" 2>/dev/null || true
         codesign --force --entitlements "HyperVibe.entitlements" \
             --sign "$SIGN_ID" --keychain "$SIGN_KC" "${APP_BUNDLE}"
     else

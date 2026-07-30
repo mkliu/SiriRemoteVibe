@@ -45,6 +45,8 @@ final class MacActionExecutor: ActionExecutor {
             WindowControl.close()
         case .appWheel:
             onAppWheel?()
+        case .smartBack:
+            SmartBack.perform()
         case .pushToTalk(let keys):
             // The press/release edge dispatch lives in RemoteInputHandler (both edges fire the
             // combo there and never reach the executor). This handles a stray dispatch — e.g. the
@@ -91,6 +93,7 @@ enum Keys {
         guard let parsed = KeyMap.parse(combo) else {
             NSLog("[siriRemote] unknown keystroke '\(combo)'"); return
         }
+
         let src = CGEventSource(stateID: .combinedSessionState)
         var f: CGEventFlags = []
 
@@ -186,6 +189,125 @@ enum Keys {
             if m.keyCode == CGKeyCode(kVK_Function) { e?.type = .flagsChanged }
             e?.post(tap: .cghidEventTap)
         }
+    }
+}
+
+enum NativeAppSwitcher {
+    private static let source = CGEventSource(stateID: .hidSystemState)
+    private static var activeModifier: Modifier?
+
+    enum Modifier {
+        case command
+        case option
+
+        var keyCode: CGKeyCode {
+            switch self {
+            case .command: return CGKeyCode(kVK_Command)
+            case .option:  return CGKeyCode(kVK_Option)
+            }
+        }
+
+        var flag: CGEventFlags {
+            switch self {
+            case .command:
+                return CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8)
+            case .option:
+                return CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)
+            }
+        }
+    }
+
+    static func step(
+        _ direction: Int,
+        modifier: Modifier = .command,
+        reverseFlags: CGEventFlags = CGEventFlags(
+            rawValue: CGEventFlags.maskShift.rawValue | 0x2)
+    ) {
+        guard let source else { return }
+        if activeModifier != modifier {
+            commit()
+            let modifierDown = CGEvent(
+                keyboardEventSource: source,
+                virtualKey: modifier.keyCode,
+                keyDown: true)
+            modifierDown?.type = .flagsChanged
+            modifierDown?.flags = modifier.flag
+            modifierDown?.post(tap: .cghidEventTap)
+            activeModifier = modifier
+        }
+
+        var flags = modifier.flag
+        if direction < 0 {
+            flags.formUnion(reverseFlags)
+        }
+        let down = CGEvent(
+            keyboardEventSource: source,
+            virtualKey: CGKeyCode(kVK_Tab),
+            keyDown: true)
+        let up = CGEvent(
+            keyboardEventSource: source,
+            virtualKey: CGKeyCode(kVK_Tab),
+            keyDown: false)
+        down?.flags = flags
+        up?.flags = flags
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+    }
+
+    static func commit() {
+        guard let modifier = activeModifier, let source else { return }
+        let modifierUp = CGEvent(
+            keyboardEventSource: source,
+            virtualKey: modifier.keyCode,
+            keyDown: false)
+        modifierUp?.type = .flagsChanged
+        modifierUp?.flags = []
+        modifierUp?.post(tap: .cghidEventTap)
+        activeModifier = nil
+    }
+}
+
+enum SmartBack {
+    private static var settings = SmartBackSettings.default
+
+    static func configure(_ newSettings: SmartBackSettings) {
+        settings = newSettings
+    }
+
+    static func isEditingText() -> Bool {
+        let system = AXUIElementCreateSystemWide()
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(
+            system, kAXFocusedUIElementAttribute as CFString, &focused) == .success,
+              let raw = focused,
+              CFGetTypeID(raw) == AXUIElementGetTypeID() else {
+            return false
+        }
+        let element = raw as! AXUIElement
+
+        var roleValue: CFTypeRef?
+        let role = AXUIElementCopyAttributeValue(
+            element, kAXRoleAttribute as CFString, &roleValue) == .success
+            ? roleValue as? String : nil
+        if let role, settings.editableRoles.contains(role) { return true }
+
+        var editableValue: CFTypeRef?
+        return AXUIElementCopyAttributeValue(
+            element, "AXEditable" as CFString, &editableValue) == .success
+            && (editableValue as? Bool ?? false)
+    }
+
+    static func perform() {
+        let action = currentAction()
+        guard action != .smartBack else {
+            NSLog("[siriRemote] smartBack cannot recursively invoke itself")
+            return
+        }
+        MacActionExecutor().execute(action, payload: nil)
+    }
+
+    static func currentAction() -> Action {
+        isEditingText() ? settings.editableAction : settings.nonEditableAction
     }
 }
 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Privileged half of HyperVibe Uninstall.app.
+# Privileged half of SiriRemoteVibe Uninstall.app.
 # Removes installed binaries and restores the Bluetooth HCITraces preference. User configuration
 # and Apple's separately-downloaded PacketLogger are intentionally preserved.
 set -Eeuo pipefail
@@ -29,13 +29,14 @@ elif [ -f "$DEBUG_ABSENT_MARKER" ]; then
         2>/dev/null || true
 fi
 
-echo "→ removing HyperVibe and microphone components"
-/bin/rm -rf "$DRIVER" "$SUPPORT" "/Applications/HyperVibe.app"
+echo "→ removing SiriRemoteVibe and microphone components"
+/bin/rm -rf "$DRIVER" "$SUPPORT" "/Applications/HyperVibe.app" \
+    "/Applications/SiriRemoteVibe.app"
 /bin/rm -f /var/log/srm_captured.log
 /usr/bin/killall coreaudiod 2>/dev/null || true
 /usr/bin/killall -30 bluetoothd 2>/dev/null || true
 
 # Remove the installed uninstaller last. Its process and this already-open script can finish safely.
-/bin/rm -rf "/Applications/HyperVibe Uninstall.app"
+/bin/rm -rf "/Applications/HyperVibe Uninstall.app" "/Applications/SiriRemoteVibe Uninstall.app"
 
 echo "OK"

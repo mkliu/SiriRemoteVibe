@@ -1,11 +1,11 @@
 #!/bin/bash
 
-# Build script for HyperVibe
+# Build script for SiriRemoteVibe
 # Make sure Xcode Command Line Tools are installed: xcode-select --install
 
 set -e
 
-echo "Building HyperVibe..."
+echo "Building SiriRemoteVibe..."
 
 SWIFT_FILES=(
     "main.swift"
@@ -52,6 +52,7 @@ SWIFT_FILES=(
     "../SiriRemoteCore/Sources/SiriRemoteCore/JSONC.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Action.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Config.swift"
+    "../SiriRemoteCore/Sources/SiriRemoteCore/GestureModel.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/ConfigLoader.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/ConfigWriter.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Events.swift"
@@ -96,7 +97,7 @@ clang -c -O2 -Wall -Wextra -Werror \
 swiftc \
     -sdk "$SDK_PATH" \
     -target "$TARGET" \
-    -o HyperVibe \
+    -o SiriRemoteVibe \
     "${SWIFT_FILES[@]}" \
     BuiltinMicRingWriter.o \
     -import-objc-header SiriRemote-Bridging-Header.h \
@@ -120,7 +121,7 @@ if [ $? -eq 0 ]; then
     echo "  ./create_app_bundle.sh"
     echo ""
     echo "Or run directly with:"
-    echo "  ./HyperVibe"
+    echo "  ./SiriRemoteVibe"
 else
     echo ""
     echo "✗ Build failed!"

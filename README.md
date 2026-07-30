@@ -55,12 +55,12 @@ cp examples/config.vibe-coding.jsonc ~/.config/siriremote/config.jsonc
 cd app
 ./build.sh
 HYPERVIBE_SIGN_MODE=adhoc ./create_app_bundle.sh
-open HyperVibe.app
+open SiriRemoteVibe.app
 ```
 
 Grant **Accessibility** and **Input Monitoring** under
 **System Settings → Privacy & Security**. The current internal app-bundle name is still
-`HyperVibe.app`; the public project name is SiriRemoteVibe.
+`SiriRemoteVibe.app`.
 
 The app runs in the menu bar. Open **Settings** there to tune cursor speed or edit mappings visually.
 

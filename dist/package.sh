@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 ROOT="$PWD"
 DIST="$ROOT/dist"
 BUILD_ROOT="$DIST/build"
-APP_SOURCE="${HYPERVIBE_APP_PATH:-$ROOT/app/HyperVibe.app}"
+APP_SOURCE="${HYPERVIBE_APP_PATH:-$ROOT/app/SiriRemoteVibe.app}"
 MODE="public"
 VERSION="${HYPERVIBE_RELEASE_VERSION:-dev}"
 BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-1}"
@@ -91,7 +91,7 @@ need "$ROOT/mic/router/srm_router"
 need "$ROOT/mic/captured/srm_captured"
 need "$ROOT/mic/captured/au.holodata.SiriRemoteMic.captured.plist"
 
-ARCHS="$(/usr/bin/lipo -archs "$APP_SOURCE/Contents/MacOS/HyperVibe")"
+ARCHS="$(/usr/bin/lipo -archs "$APP_SOURCE/Contents/MacOS/SiriRemoteVibe")"
 case "$ARCHS" in
     arm64) ASSET_ARCH="arm64" ;;
     x86_64) ASSET_ARCH="x86_64" ;;
@@ -104,16 +104,16 @@ esac
 
 OUT="$BUILD_ROOT/$VERSION"
 PAYLOAD="$OUT/payload"
-SETUP_APP="$OUT/HyperVibe Setup.app"
-UNINSTALL_APP="$OUT/HyperVibe Uninstall.app"
-APP_ZIP="$OUT/HyperVibe-$VERSION-macOS-$ASSET_ARCH.zip"
-FULL_ZIP="$OUT/HyperVibe-Full-Setup-$VERSION-$ASSET_ARCH.zip"
+SETUP_APP="$OUT/SiriRemoteVibe Setup.app"
+UNINSTALL_APP="$OUT/SiriRemoteVibe Uninstall.app"
+APP_ZIP="$OUT/SiriRemoteVibe-$VERSION-macOS-$ASSET_ARCH.zip"
+FULL_ZIP="$OUT/SiriRemoteVibe-Full-Setup-$VERSION-$ASSET_ARCH.zip"
 
 /bin/rm -rf "$OUT"
 /bin/mkdir -p "$PAYLOAD/Legal"
 
 echo "→ assembling $MODE payload ($VERSION, $ASSET_ARCH)"
-/bin/cp -R "$APP_SOURCE" "$PAYLOAD/HyperVibe.app"
+/bin/cp -R "$APP_SOURCE" "$PAYLOAD/SiriRemoteVibe.app"
 /bin/cp -R "$ROOT/mic/driver/SiriRemoteMic.driver" "$PAYLOAD/"
 /bin/cp "$ROOT/mic/router/srm_router" "$PAYLOAD/"
 /bin/cp "$ROOT/mic/captured/srm_captured" "$PAYLOAD/"
@@ -157,7 +157,7 @@ fi
 
 COMMIT="${HYPERVIBE_SOURCE_COMMIT:-$(git rev-parse HEAD)}"
 /usr/bin/printf '%s\n' \
-    "HyperVibe release: $VERSION" \
+    "SiriRemoteVibe release: $VERSION" \
     "Source commit: $COMMIT" \
     "Architecture: $ARCHS" \
     "Package mode: $MODE" \
@@ -168,13 +168,13 @@ COMMIT="${HYPERVIBE_SOURCE_COMMIT:-$(git rev-parse HEAD)}"
 echo "→ building uninstaller"
 /usr/bin/osacompile -l AppleScript -o "$UNINSTALL_APP" "$DIST/uninstaller.applescript"
 /bin/cp "$DIST/do_uninstall.sh" "$UNINSTALL_APP/Contents/Resources/do_uninstall.sh"
-/usr/libexec/PlistBuddy -c "Set :CFBundleName HyperVibe Uninstall" \
+/usr/libexec/PlistBuddy -c "Set :CFBundleName SiriRemoteVibe Uninstall" \
     "$UNINSTALL_APP/Contents/Info.plist" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :CFBundleName string HyperVibe Uninstall" \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleName string SiriRemoteVibe Uninstall" \
         "$UNINSTALL_APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.hypervibe.uninstall" \
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.mkliu.siriremotevibe.uninstall" \
     "$UNINSTALL_APP/Contents/Info.plist" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.hypervibe.uninstall" \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.mkliu.siriremotevibe.uninstall" \
         "$UNINSTALL_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" \
     "$UNINSTALL_APP/Contents/Info.plist" 2>/dev/null \
@@ -185,7 +185,7 @@ echo "→ building uninstaller"
     || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" \
         "$UNINSTALL_APP/Contents/Info.plist"
 /usr/bin/codesign --force --sign - "$UNINSTALL_APP"
-/bin/cp -R "$UNINSTALL_APP" "$PAYLOAD/HyperVibe Uninstall.app"
+/bin/cp -R "$UNINSTALL_APP" "$PAYLOAD/SiriRemoteVibe Uninstall.app"
 
 echo "→ sealing payload manifest"
 (
@@ -198,13 +198,13 @@ echo "→ sealing payload manifest"
 echo "→ building setup app"
 /usr/bin/osacompile -l AppleScript -o "$SETUP_APP" "$DIST/installer.applescript"
 /bin/cp -R "$PAYLOAD" "$SETUP_APP/Contents/Resources/payload"
-/usr/libexec/PlistBuddy -c "Set :CFBundleName HyperVibe Setup" \
+/usr/libexec/PlistBuddy -c "Set :CFBundleName SiriRemoteVibe Setup" \
     "$SETUP_APP/Contents/Info.plist" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :CFBundleName string HyperVibe Setup" \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleName string SiriRemoteVibe Setup" \
         "$SETUP_APP/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.hypervibe.setup" \
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.mkliu.siriremotevibe.setup" \
     "$SETUP_APP/Contents/Info.plist" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.hypervibe.setup" \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleIdentifier string com.mkliu.siriremotevibe.setup" \
         "$SETUP_APP/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" \
     "$SETUP_APP/Contents/Info.plist" 2>/dev/null \
