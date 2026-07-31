@@ -1,6 +1,25 @@
 import AppKit
 import QuartzCore
 
+private final class VoiceInputTextView: NSTextView {
+    var onSubmit: (() -> Void)?
+    var onCancel: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 53 {
+            onCancel?()
+            return
+        }
+        let insertsNewline = event.keyCode == 36 || event.keyCode == 76
+        let keepsNewline = event.modifierFlags.intersection([.shift, .option, .control]).isEmpty == false
+        if insertsNewline, !keepsNewline, !hasMarkedText() {
+            onSubmit?()
+            return
+        }
+        super.keyDown(with: event)
+    }
+}
+
 final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     var onFinished: (() -> Void)?
 
@@ -14,24 +33,49 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private var releasedAt: CFTimeInterval?
     private var lastText = ""
     private var lastChangeAt: CFTimeInterval = 0
+    private var recognizedText: String?
+    private var editingBaseline: String?
+    private var appliedCorrections: [CorrectionCandidate] = []
+    private var isReadyToSubmit = false
+    private weak var sendButton: NSButton?
+
+    private let correctionStore: CorrectionStore
+    private var correctionEngine: CorrectionEngine
 
     private static let remoteBundleIDs: Set<String> = [
         "com.microsoft.rdc.macos",
         "com.microsoft.rdc.mac"
     ]
 
+    override init() {
+        let store = CorrectionStore(
+            fileURL: FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent(".siri-remote-forge/adaptive-corrections.json")
+        )
+        correctionStore = store
+        do {
+            correctionEngine = CorrectionEngine(memory: try store.load())
+        } catch {
+            NSLog("[siriRemote] failed to load adaptive corrections: \(error)")
+            correctionEngine = CorrectionEngine()
+        }
+        super.init()
+    }
+
     private enum Target {
+        case mac(NSRunningApplication)
         case windows(NSRunningApplication)
         case iPad(NSRunningApplication)
 
         var app: NSRunningApplication {
             switch self {
-            case .windows(let app), .iPad(let app): return app
+            case .mac(let app), .windows(let app), .iPad(let app): return app
             }
         }
 
         var title: String {
             switch self {
+            case .mac: return "Voice Input"
             case .windows: return "Voice Input → Windows"
             case .iPad: return "Voice Input → iPad"
             }
@@ -49,6 +93,10 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         lastText = ""
         lastChangeAt = CACurrentMediaTime()
         releasedAt = nil
+        recognizedText = nil
+        editingBaseline = nil
+        appliedCorrections = []
+        isReadyToSubmit = false
 
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -92,6 +140,11 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         targetApp = nil
         target = nil
         releasedAt = nil
+        recognizedText = nil
+        editingBaseline = nil
+        appliedCorrections = []
+        isReadyToSubmit = false
+        sendButton = nil
         onFinished?()
     }
 
@@ -165,7 +218,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         container.addSubview(icon)
 
-        let scroll = NSScrollView(frame: NSRect(x: 68, y: 18, width: 330, height: 76))
+        let scroll = NSScrollView(frame: NSRect(x: 68, y: 18, width: 286, height: 76))
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
@@ -179,7 +232,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         scroll.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         scroll.layer?.masksToBounds = true
 
-        let textView = NSTextView(frame: scroll.bounds)
+        let textView = VoiceInputTextView(frame: scroll.bounds)
         textView.font = .systemFont(ofSize: 17)
         textView.isEditable = true
         textView.isSelectable = true
@@ -187,8 +240,24 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         textView.textColor = .labelColor
         textView.insertionPointColor = .controlAccentColor
         textView.textContainerInset = NSSize(width: 10, height: 9)
+        textView.onSubmit = { [weak self] in self?.submit() }
+        textView.onCancel = { [weak self] in self?.cancel() }
         scroll.documentView = textView
         container.addSubview(scroll)
+
+        let send = NSButton(frame: NSRect(x: 366, y: 40, width: 30, height: 30))
+        send.image = NSImage(
+            systemSymbolName: "arrow.up.circle.fill",
+            accessibilityDescription: "Send voice input"
+        )?.withSymbolConfiguration(.init(pointSize: 23, weight: .semibold))
+        send.contentTintColor = .controlAccentColor
+        send.isBordered = false
+        send.isEnabled = false
+        send.toolTip = "Send (Return)"
+        send.target = self
+        send.action = #selector(submit)
+        container.addSubview(send)
+        sendButton = send
         panel.contentView = container
 
         let pointer = NSEvent.mouseLocation
@@ -232,15 +301,57 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         if settled {
             timer.invalidate()
             completionTimer = nil
-            deliver(clean)
+            prepareForEditing(clean)
         } else if now - releasedAt >= 5 {
             timer.invalidate()
             completionTimer = nil
             if clean.isEmpty {
                 cancel()
             } else {
-                deliver(clean)
+                prepareForEditing(clean)
             }
+        }
+    }
+
+    private func prepareForEditing(_ text: String) {
+        guard let textView else { return }
+        releasedAt = nil
+        recognizedText = text
+        let result = correctionEngine.apply(to: text)
+        editingBaseline = result.correctedText
+        appliedCorrections = result.applied
+        if result.correctedText != text {
+            textView.string = result.correctedText
+            textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
+        }
+        isReadyToSubmit = true
+        sendButton?.isEnabled = true
+        saveCorrectionMemory()
+    }
+
+    @objc private func submit() {
+        guard isReadyToSubmit, let textView else { return }
+        let finalText = textView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !finalText.isEmpty else { return }
+
+        if let recognizedText,
+           finalText == recognizedText,
+           !appliedCorrections.isEmpty {
+            for correction in appliedCorrections {
+                correctionEngine.reject(ruleID: correction.ruleID)
+            }
+        } else if let editingBaseline, finalText != editingBaseline {
+            correctionEngine.learn(original: editingBaseline, edited: finalText)
+        }
+        saveCorrectionMemory()
+        deliver(finalText)
+    }
+
+    private func saveCorrectionMemory() {
+        do {
+            try correctionStore.save(correctionEngine.memory)
+        } catch {
+            NSLog("[siriRemote] failed to save adaptive corrections: \(error)")
         }
     }
 
@@ -268,17 +379,19 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             }
             let routingDelay: TimeInterval
             switch target {
-            case .windows: routingDelay = 0.12
+            case .mac, .windows: routingDelay = 0.12
             case .iPad: routingDelay = 0.8
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + routingDelay) {
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier
                         == app.processIdentifier else {
-                    NSLog("[siriRemote] RDP voice delivery cancelled: target is not frontmost")
+                    NSLog("[siriRemote] voice delivery cancelled: target is not frontmost")
                     self?.onFinished?()
                     return
                 }
                 switch target {
+                case .mac:
+                    Keys.synthesize("cmd+v", route: .local)
                 case .windows:
                     Keys.synthesize("ctrl+v", route: .local)
                 case .iPad:
@@ -304,6 +417,10 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         if bundleID == "com.apple.universalcontrol" {
             return .iPad(app)
         }
-        return remoteBundleIDs.contains(bundleID) ? .windows(app) : nil
+        if remoteBundleIDs.contains(bundleID) {
+            return .windows(app)
+        }
+        guard bundleID != Bundle.main.bundleIdentifier else { return nil }
+        return .mac(app)
     }
 }

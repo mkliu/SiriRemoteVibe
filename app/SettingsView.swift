@@ -342,12 +342,12 @@ struct SettingsView: View {
                    minIcon: "hare.fill", maxIcon: "tortoise.fill",
                    display: { String(format: "%.0fs", $0) })
             Toggle(isOn: $model.tune.rdpVoiceBridgeEnabled) {
-                rowLabel("RDP voice input bridge", "mic.and.signal.meter")
+                rowLabel("Voice input bridge", "mic.and.signal.meter")
             }
         } header: {
             Text("Buttons")
         } footer: {
-            Text("RDP voice input bridge captures local WeType or Doubao voice text, then pastes it into Windows App. Turn it off to send Fn directly. Other controls tune long-press, double-tap, and Spaces Mode timing.")
+            Text("Voice input bridge captures local WeType or Doubao voice text for review, learns your edits, then pastes into Mac, Windows, or iPad apps. Press Return to send or Escape to cancel.")
         }
     }
 

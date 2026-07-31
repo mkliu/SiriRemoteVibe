@@ -42,12 +42,13 @@ Use `--store PATH` on any command to select a test/demo memory file. The default
 swift test
 ```
 
-## Future floating-panel integration
+## Floating-panel integration
 
-The panel can capture the recognizer text when editing starts, call `learn(original:edited:)` when
-the user accepts, and call `apply(to:)` before showing later recognized text. It should render
-`suggestions` as optional UI and call `reject(ruleID:)` when an automatic correction is undone.
-Persistence and ranking are already behind replaceable seams.
+The SiriRemoteVibe voice panel captures the settled recognizer text when the Fn button is released,
+applies confirmed corrections, and leaves the panel open for review. Press Return or the send button
+to paste, or Escape to cancel. Edits made before sending are learned automatically; reverting an
+automatic correction rejects that rule. Memory remains local at
+`~/.siri-remote-forge/adaptive-corrections.json`.
 
 ## POC limitations
 
@@ -55,5 +56,4 @@ Persistence and ranking are already behind replaceable seams.
 - Pure insertions are extracted but not learned because they lack a safe wrong-text anchor.
 - Context is fixed to nearby characters; sentence boundaries and tokenization are not modeled.
 - Rules are single-process JSON with no locking or migration beyond schema version 1.
-- The CLI demonstrates the correction engine only; it does not observe or modify the production
-  floating panel or input method.
+- The panel integration currently exposes automatic corrections but not ambiguous suggestions.
