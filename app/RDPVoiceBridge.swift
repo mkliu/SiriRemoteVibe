@@ -134,7 +134,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
-        background.alphaValue = 0.78
+        background.alphaValue = 0.90
         background.wantsLayer = true
         background.layer?.cornerRadius = 18
         background.layer?.cornerCurve = .continuous
@@ -186,7 +186,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         scroll.drawsBackground = false
         scroll.wantsLayer = true
         scroll.layer?.backgroundColor = NSColor.windowBackgroundColor
-            .withAlphaComponent(0.28).cgColor
+            .withAlphaComponent(0.46).cgColor
         scroll.layer?.cornerRadius = 11
         scroll.layer?.cornerCurve = .continuous
         scroll.layer?.borderWidth = 0.5
@@ -211,7 +211,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(
                 x: frame.midX - size.width / 2,
-                y: frame.maxY - size.height - 48
+                y: frame.minY + frame.height * 0.18
             ))
         } else {
             panel.center()
