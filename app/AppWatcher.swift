@@ -2,7 +2,7 @@
 //  AppWatcher.swift
 //  HyperVibe (config engine integration)
 //
-//  Tracks the frontmost application and reports its bundle identifier so the
+//  Tracks the frontmost application and reports a stable identifier so the
 //  config engine can switch modes per-app.
 //
 
@@ -14,7 +14,8 @@ final class AppWatcher {
 
     init(onChange: @escaping (String) -> Void) {
         self.onChange = onChange
-        if let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier {
+        if let app = NSWorkspace.shared.frontmostApplication,
+           let id = Self.identifier(for: app) {
             onChange(id)
         }
         token = NSWorkspace.shared.notificationCenter.addObserver(
@@ -22,8 +23,16 @@ final class AppWatcher {
             object: nil, queue: .main
         ) { [weak self] note in
             let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
-            if let id = app?.bundleIdentifier { self?.onChange(id) }
+            if let app, let id = Self.identifier(for: app) {
+                self?.onChange(id)
+            }
         }
+    }
+
+    private static func identifier(for app: NSRunningApplication) -> String? {
+        app.bundleIdentifier
+            ?? app.executableURL?.lastPathComponent
+            ?? app.localizedName
     }
 
     deinit {

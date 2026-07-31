@@ -16,6 +16,12 @@ final class ExampleConfigTests: XCTestCase {
             .appendingPathComponent("examples/config.jsonc")
     }
 
+    private var vibeCodingURL: URL {
+        exampleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("config.vibe-coding.jsonc")
+    }
+
     func testExampleConfigParses() throws {
         let text = try String(contentsOf: exampleURL, encoding: .utf8)
         let config = try ConfigLoader.load(text)
@@ -47,5 +53,18 @@ final class ExampleConfigTests: XCTestCase {
                                 "\(name).\(key) toggles layer '\(to)', which has no mode")
             }
         }
+    }
+
+    func testVibeCodingConfigUsesPlainBackspaceInTeapot() throws {
+        let text = try String(contentsOf: vibeCodingURL, encoding: .utf8)
+        let engine = MappingEngine(config: try ConfigLoader.load(text))
+
+        engine.applyApp(bundleID: "teapot-client")
+
+        XCTAssertEqual(engine.activeMode, "terminal")
+        XCTAssertEqual(
+            engine.resolve("button.menu"),
+            .repeatKey(keys: "delete", delay: 0.3, interval: 0.045)
+        )
     }
 }
