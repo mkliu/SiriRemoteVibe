@@ -38,6 +38,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private var appliedCorrections: [CorrectionCandidate] = []
     private var isReadyToSubmit = false
     private weak var sendButton: NSButton?
+    private var lastExternalApp: NSRunningApplication?
+    private var activationObserver: NSObjectProtocol?
 
     private let correctionStore: CorrectionStore
     private var correctionEngine: CorrectionEngine
@@ -60,6 +62,23 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             correctionEngine = CorrectionEngine()
         }
         super.init()
+        rememberExternalApp(NSWorkspace.shared.frontmostApplication)
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            self?.rememberExternalApp(
+                notification.userInfo?[NSWorkspace.applicationUserInfoKey]
+                    as? NSRunningApplication
+            )
+        }
+    }
+
+    deinit {
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
     }
 
     private enum Target {
@@ -83,10 +102,19 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     }
 
     func begin() -> Bool {
-        guard panel == nil, let target = Self.remoteTarget() else { return false }
+        guard panel == nil else {
+            rmDebug("🗣 voice bridge begin rejected: panel already exists")
+            return false
+        }
+        guard let target = remoteTarget() else {
+            let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "<none>"
+            rmDebug("🗣 voice bridge begin rejected: no external target (frontmost=\(frontmost))")
+            return false
+        }
 
         self.target = target
         targetApp = target.app
+        rmDebug("🗣 voice bridge begin target=\(target.app.bundleIdentifier ?? "<unknown>")")
         let (panel, textView) = makePanel(title: target.title)
         self.panel = panel
         self.textView = textView
@@ -126,6 +154,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
 
     func cancel() {
         guard panel != nil else { return }
+        let appToRestore = targetApp
         fnStartWork?.cancel()
         fnStartWork = nil
         completionTimer?.invalidate()
@@ -145,6 +174,11 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         appliedCorrections = []
         isReadyToSubmit = false
         sendButton = nil
+        if let appToRestore, !appToRestore.isTerminated {
+            DispatchQueue.main.async {
+                _ = appToRestore.activate(options: [.activateAllWindows])
+            }
+        }
         onFinished?()
     }
 
@@ -317,7 +351,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         guard let textView else { return }
         releasedAt = nil
         recognizedText = text
-        let result = correctionEngine.apply(to: text)
+        let mappedText = HotwordStore.shared.apply(to: text)
+        let result = correctionEngine.apply(to: mappedText)
         editingBaseline = result.correctedText
         appliedCorrections = result.applied
         if result.correctedText != text {
@@ -410,17 +445,30 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         }
     }
 
-    private static func remoteTarget() -> Target? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              let bundleID = app.bundleIdentifier
-        else { return nil }
+    private func rememberExternalApp(_ app: NSRunningApplication?) {
+        guard let app,
+              app.bundleIdentifier != Bundle.main.bundleIdentifier,
+              !app.isTerminated
+        else { return }
+        lastExternalApp = app
+    }
+
+    private func remoteTarget() -> Target? {
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        let app: NSRunningApplication?
+        if frontmost?.bundleIdentifier != Bundle.main.bundleIdentifier {
+            app = frontmost
+        } else {
+            app = lastExternalApp
+        }
+        guard let app, !app.isTerminated, let bundleID = app.bundleIdentifier else { return nil }
+        rememberExternalApp(app)
         if bundleID == "com.apple.universalcontrol" {
             return .iPad(app)
         }
-        if remoteBundleIDs.contains(bundleID) {
+        if Self.remoteBundleIDs.contains(bundleID) {
             return .windows(app)
         }
-        guard bundleID != Bundle.main.bundleIdentifier else { return nil }
         return .mac(app)
     }
 }

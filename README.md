@@ -64,6 +64,10 @@ Grant **Accessibility** and **Input Monitoring** under
 
 The app runs in the menu bar. Open **Settings** there to tune cursor speed or edit mappings visually.
 
+Enable **Voice input bridge** to review local WeType or Doubao dictation before it is pasted into
+the previous Mac, Windows, or iPad app. The **Hotwords** settings tab provides exact local
+recognition-to-replacement mappings; press Return to send the reviewed text or Escape to cancel.
+
 ## Siri Remote microphone
 
 The optional `mic/` subsystem exposes a CoreAudio input named **Siri Remote Mic**. It requires:

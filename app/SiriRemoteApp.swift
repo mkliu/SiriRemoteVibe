@@ -445,8 +445,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteInputHandler?.onFunctionVoice = { [weak self, weak voiceBridge] pressed in
             guard let self, let voiceBridge else { return false }
             if pressed {
-                guard self.rdpVoiceBridgeEnabled else { return false }
+                guard self.rdpVoiceBridgeEnabled else {
+                    rmDebug("🗣 voice bridge bypassed: setting disabled")
+                    return false
+                }
                 if self.isRDPVoiceBridgeActive {
+                    rmDebug("🗣 voice bridge second press: cancelling active panel")
                     voiceBridge.cancel()
                     return true
                 }
@@ -455,6 +459,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 self.isRDPVoiceBridgeActive = true
                 let started = voiceBridge.begin()
                 if !started {
+                    rmDebug("🗣 voice bridge failed to start")
                     self.isRDPVoiceBridgeActive = false
                     self.focusFollower?.enabled = self.focusFollowerWasEnabled
                 }

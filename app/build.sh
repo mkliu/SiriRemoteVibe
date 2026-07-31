@@ -38,6 +38,8 @@ SWIFT_FILES=(
     "AccelCurveView.swift"
     "SettingsView.swift"
     "BehaviorSettingsView.swift"
+    "HotwordStore.swift"
+    "HotwordSettingsView.swift"
     "SettingsWindow.swift"
     "RemoteView.swift"
     "LayoutView.swift"

@@ -24,6 +24,7 @@ struct SettingsView: View {
     private enum Tab: String, CaseIterable {
         case tuning = "Tuning"
         case behavior = "Behavior"
+        case hotwords = "Hotwords"
         case layout = "Layout"
     }
     @State private var tab: Tab = .tuning
@@ -54,6 +55,8 @@ struct SettingsView: View {
                     Text("Loading config…").foregroundStyle(.secondary)
                     Spacer()
                 }
+            case .hotwords:
+                HotwordSettingsView(store: .shared)
             case .layout:
                 if let config = model.config {
                     LayoutView(config: config, onSave: saveConfig)
@@ -66,7 +69,7 @@ struct SettingsView: View {
         }
         // Flexible height (not fixed) so the window can be shrunk to fit smaller displays — the
         // inner ScrollView/Form then scroll instead of the content being clipped.
-        .frame(width: tab == .layout ? 900 : (tab == .behavior ? 620 : 452))
+        .frame(width: tab == .layout ? 900 : ([.behavior, .hotwords].contains(tab) ? 620 : 452))
         .frame(minHeight: 480, idealHeight: 900, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: tab)
         // Polling start/stop lives in SettingsWindowController — `.onDisappear` never fires for
