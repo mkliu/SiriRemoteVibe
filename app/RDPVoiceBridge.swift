@@ -101,30 +101,84 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     }
 
     private func makePanel(title: String) -> (NSPanel, NSTextView) {
-        let size = NSSize(width: 460, height: 150)
+        let size = NSSize(width: 500, height: 190)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled, .closable],
+            styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         panel.title = title
+        panel.titleVisibility = .hidden
+        panel.titlebarAppearsTransparent = true
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.isMovableByWindowBackground = true
+        panel.animationBehavior = .utilityWindow
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
         panel.delegate = self
 
-        let scroll = NSScrollView(frame: NSRect(x: 16, y: 16, width: 428, height: 105))
+        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        background.material = .popover
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.wantsLayer = true
+        background.layer?.cornerRadius = 18
+        background.layer?.cornerCurve = .continuous
+        background.layer?.masksToBounds = true
+
+        let icon = NSImageView(frame: NSRect(x: 28, y: 116, width: 32, height: 32))
+        icon.image = NSImage(
+            systemSymbolName: "mic.fill",
+            accessibilityDescription: "Voice input"
+        )?.withSymbolConfiguration(.init(pointSize: 22, weight: .semibold))
+        icon.contentTintColor = .controlAccentColor
+        icon.imageScaling = .scaleProportionallyUpOrDown
+        background.addSubview(icon)
+
+        let heading = NSTextField(labelWithString: title)
+        heading.frame = NSRect(x: 72, y: 132, width: 396, height: 22)
+        heading.font = .systemFont(ofSize: 17, weight: .semibold)
+        heading.textColor = .labelColor
+        heading.lineBreakMode = .byTruncatingTail
+        background.addSubview(heading)
+
+        let hint = NSTextField(labelWithString: "Speak now, then release Fn to paste automatically")
+        hint.frame = NSRect(x: 72, y: 111, width: 396, height: 18)
+        hint.font = .systemFont(ofSize: 12.5, weight: .regular)
+        hint.textColor = .secondaryLabelColor
+        hint.lineBreakMode = .byTruncatingTail
+        background.addSubview(hint)
+
+        let scroll = NSScrollView(frame: NSRect(x: 24, y: 20, width: 452, height: 78))
         scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
+        scroll.autohidesScrollers = true
+        scroll.borderType = .noBorder
+        scroll.drawsBackground = false
+        scroll.wantsLayer = true
+        scroll.layer?.backgroundColor = NSColor.textBackgroundColor
+            .withAlphaComponent(0.72).cgColor
+        scroll.layer?.cornerRadius = 11
+        scroll.layer?.cornerCurve = .continuous
+        scroll.layer?.borderWidth = 0.5
+        scroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        scroll.layer?.masksToBounds = true
+
         let textView = NSTextView(frame: scroll.bounds)
-        textView.font = .systemFont(ofSize: 18)
+        textView.font = .systemFont(ofSize: 17)
         textView.isEditable = true
         textView.isSelectable = true
-        textView.textContainerInset = NSSize(width: 8, height: 8)
+        textView.drawsBackground = false
+        textView.textColor = .labelColor
+        textView.insertionPointColor = .controlAccentColor
+        textView.textContainerInset = NSSize(width: 10, height: 9)
         scroll.documentView = textView
-        panel.contentView?.addSubview(scroll)
+        background.addSubview(scroll)
+        panel.contentView = background
 
         let pointer = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })
