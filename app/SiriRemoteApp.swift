@@ -110,6 +110,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // Headless visual QC for the universal voice panel and Mac target resolution.
+        if CommandLine.arguments.contains("--test-voice-panel") {
+            NSApp.setActivationPolicy(.accessory)
+            let bridge = RDPVoiceBridge()
+            rdpVoiceBridge = bridge
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard bridge.begin() else { exit(2) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { bridge.end() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                bridge.cancel()
+                exit(0)
+            }
+            return
+        }
+
         // Headless visual QC: `--test-hold-hud` runs a hold from 0 through every stage so the
         // progress card can be screenshotted, then exits — without seizing the remote. Uses real
         // actions so the icon resolution (app icons vs SF Symbols) is exercised too.
@@ -198,6 +214,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             gattDiagnostics = diagnostic
             diagnostic.start()
             return
+        }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for app in NSRunningApplication.runningApplications(
+            withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
+        ) where app.processIdentifier != ownPID {
+            rmDebug("🧹 terminating duplicate SiriRemoteVibe pid=\(app.processIdentifier)")
+            _ = app.terminate()
         }
 
         // Bluetooth AVRCP play/pause signals bypass cghidEventTap and reach com.apple.rcd
@@ -451,8 +475,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                     return false
                 }
                 if self.isRDPVoiceBridgeActive {
-                    rmDebug("🗣 voice bridge second press: cancelling active panel")
-                    voiceBridge.cancel()
+                    if voiceBridge.submitIfReady() {
+                        rmDebug("🗣 voice bridge second press: submitting active panel")
+                    } else {
+                        rmDebug("🗣 voice bridge second press: cancelling active dictation")
+                        voiceBridge.cancel()
+                    }
                     return true
                 }
                 self.focusFollowerWasEnabled = self.focusFollower?.enabled ?? false

@@ -38,6 +38,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private var appliedCorrections: [CorrectionCandidate] = []
     private var isReadyToSubmit = false
     private weak var sendButton: NSButton?
+    private weak var statusLabel: NSTextField?
     private var lastExternalApp: NSRunningApplication?
     private var activationObserver: NSObjectProtocol?
 
@@ -148,8 +149,15 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             Keys.holdEnd(fnDown)
             self.fnDown = nil
         }
+        statusLabel?.stringValue = "Finishing dictation…"
         releasedAt = CACurrentMediaTime()
         startCompletionTimer()
+    }
+
+    func submitIfReady() -> Bool {
+        guard isReadyToSubmit else { return false }
+        submit()
+        return true
     }
 
     func cancel() {
@@ -174,6 +182,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         appliedCorrections = []
         isReadyToSubmit = false
         sendButton = nil
+        statusLabel = nil
         if let appToRestore, !appToRestore.isTerminated {
             DispatchQueue.main.async {
                 _ = appToRestore.activate(options: [.activateAllWindows])
@@ -188,7 +197,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     }
 
     private func makePanel(title: String) -> (NSPanel, NSTextView) {
-        let size = NSSize(width: 420, height: 112)
+        let size = NSSize(width: 420, height: 132)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -243,7 +252,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         glassTint.layer?.addSublayer(sheen)
         container.addSubview(glassTint)
 
-        let icon = NSImageView(frame: NSRect(x: 26, y: 39, width: 30, height: 30))
+        let icon = NSImageView(frame: NSRect(x: 26, y: 49, width: 30, height: 30))
         icon.image = NSImage(
             systemSymbolName: "mic.fill",
             accessibilityDescription: "Voice input"
@@ -252,7 +261,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         container.addSubview(icon)
 
-        let scroll = NSScrollView(frame: NSRect(x: 68, y: 18, width: 286, height: 76))
+        let scroll = NSScrollView(frame: NSRect(x: 68, y: 38, width: 286, height: 76))
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
@@ -279,7 +288,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         scroll.documentView = textView
         container.addSubview(scroll)
 
-        let send = NSButton(frame: NSRect(x: 366, y: 40, width: 30, height: 30))
+        let send = NSButton(frame: NSRect(x: 366, y: 60, width: 30, height: 30))
         send.image = NSImage(
             systemSymbolName: "arrow.up.circle.fill",
             accessibilityDescription: "Send voice input"
@@ -292,6 +301,14 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         send.action = #selector(submit)
         container.addSubview(send)
         sendButton = send
+
+        let status = NSTextField(labelWithString: "Listening…")
+        status.frame = NSRect(x: 68, y: 12, width: 328, height: 16)
+        status.font = .systemFont(ofSize: 11, weight: .medium)
+        status.textColor = .secondaryLabelColor
+        status.alignment = .center
+        container.addSubview(status)
+        statusLabel = status
         panel.contentView = container
 
         let pointer = NSEvent.mouseLocation
@@ -361,6 +378,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         }
         isReadyToSubmit = true
         sendButton?.isEnabled = true
+        statusLabel?.stringValue = "Return to send  ·  Esc to cancel"
+        rmDebug("🗣 voice bridge ready for review")
         saveCorrectionMemory()
     }
 
@@ -380,6 +399,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             correctionEngine.learn(original: editingBaseline, edited: finalText)
         }
         saveCorrectionMemory()
+        rmDebug("🗣 voice bridge submitted")
         deliver(finalText)
     }
 
@@ -463,12 +483,13 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         } else {
             app = frontmostWindowApplication() ?? lastExternalApp
         }
-        guard let app, !app.isTerminated, let bundleID = app.bundleIdentifier else { return nil }
+        guard let app, !app.isTerminated else { return nil }
         rememberExternalApp(app)
-        if bundleID == "com.apple.universalcontrol" {
+        if app.bundleIdentifier == "com.apple.universalcontrol" {
             return .iPad(app)
         }
-        if Self.remoteBundleIDs.contains(bundleID) {
+        if let bundleID = app.bundleIdentifier,
+           Self.remoteBundleIDs.contains(bundleID) {
             return .windows(app)
         }
         return .mac(app)
