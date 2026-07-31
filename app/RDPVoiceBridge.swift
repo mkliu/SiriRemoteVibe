@@ -457,10 +457,11 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private func remoteTarget() -> Target? {
         let frontmost = NSWorkspace.shared.frontmostApplication
         let app: NSRunningApplication?
-        if frontmost?.bundleIdentifier != Bundle.main.bundleIdentifier {
+        if let frontmost,
+           frontmost.bundleIdentifier != Bundle.main.bundleIdentifier {
             app = frontmost
         } else {
-            app = lastExternalApp
+            app = frontmostWindowApplication() ?? lastExternalApp
         }
         guard let app, !app.isTerminated, let bundleID = app.bundleIdentifier else { return nil }
         rememberExternalApp(app)
@@ -471,5 +472,27 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             return .windows(app)
         }
         return .mac(app)
+    }
+
+    private func frontmostWindowApplication() -> NSRunningApplication? {
+        guard let windows = CGWindowListCopyWindowInfo(
+            [.optionOnScreenOnly, .excludeDesktopElements],
+            kCGNullWindowID
+        ) as? [[String: Any]] else { return nil }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for window in windows {
+            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  let owner = window[kCGWindowOwnerPID as String] as? NSNumber
+            else { continue }
+            let pid = pid_t(owner.int32Value)
+            guard pid != ownPID,
+                  let app = NSRunningApplication(processIdentifier: pid),
+                  app.bundleIdentifier != Bundle.main.bundleIdentifier,
+                  !app.isTerminated
+            else { continue }
+            return app
+        }
+        return nil
     }
 }
