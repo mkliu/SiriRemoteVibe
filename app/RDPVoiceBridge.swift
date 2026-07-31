@@ -1,7 +1,7 @@
 import AppKit
 import QuartzCore
 
-final class RDPVoiceBridge {
+final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     var onFinished: (() -> Void)?
 
     private var panel: NSPanel?
@@ -77,6 +77,7 @@ final class RDPVoiceBridge {
     }
 
     func cancel() {
+        guard panel != nil else { return }
         fnStartWork?.cancel()
         fnStartWork = nil
         completionTimer?.invalidate()
@@ -94,11 +95,16 @@ final class RDPVoiceBridge {
         onFinished?()
     }
 
+    func windowWillClose(_ notification: Notification) {
+        guard notification.object as? NSPanel === panel else { return }
+        cancel()
+    }
+
     private func makePanel(title: String) -> (NSPanel, NSTextView) {
         let size = NSSize(width: 460, height: 150)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
-            styleMask: [.titled],
+            styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
         )
@@ -107,6 +113,7 @@ final class RDPVoiceBridge {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        panel.delegate = self
 
         let scroll = NSScrollView(frame: NSRect(x: 16, y: 16, width: 428, height: 105))
         scroll.hasVerticalScroller = true

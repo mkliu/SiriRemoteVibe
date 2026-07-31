@@ -446,6 +446,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let voiceBridge else { return false }
             if pressed {
                 guard self.rdpVoiceBridgeEnabled else { return false }
+                if self.isRDPVoiceBridgeActive {
+                    voiceBridge.cancel()
+                    return true
+                }
                 self.focusFollowerWasEnabled = self.focusFollower?.enabled ?? false
                 self.focusFollower?.enabled = false
                 self.isRDPVoiceBridgeActive = true
