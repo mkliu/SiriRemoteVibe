@@ -306,13 +306,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 print("👆 \(key) (config)")
             }
         }
-        touch.onTwoFingerTap = { [weak self] in
-            // Config-driven only: unbound two-finger tap does nothing. Bind tap.two to use it.
-            self?.remoteInputHandler?.noteLayerUsedByOtherInput()
-            if self?.controller?.handle(InputEvent(key: "tap.two")) == true {
-                print("👐 tap.two (config)")
-            }
-        }
         touch.onLayerCircularStep = { [weak self] direction in
             guard let self else { return }
             let modifier = Self.appSwitchModifier(self.activeAppSwitchProfile.modifier)
@@ -346,6 +339,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         layerHUD = hud
         remoteInputHandler?.onLayerToggle = { on, name in
             on ? hud.showOn(name) : hud.showOff(name)
+        }
+        touch.onTwoFingerGestureHint = { hint in
+            switch hint {
+            case .modeActivated: hud.showSwipeModeActivated()
+            case .modeDeactivated: hud.showSwipeModeDeactivated()
+            case .direction(let direction): hud.showTwoFingerDirection(direction)
+            case .notRecognized: hud.showTwoFingerNotRecognized()
+            }
         }
         touch.onRingAppModeChanged = { [weak self] on in
             guard let self else { return }
