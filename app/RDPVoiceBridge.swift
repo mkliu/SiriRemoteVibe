@@ -101,7 +101,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     }
 
     private func makePanel(title: String) -> (NSPanel, NSTextView) {
-        let size = NSSize(width: 500, height: 190)
+        let size = NSSize(width: 420, height: 112)
         let panel = NSPanel(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .fullSizeContentView],
@@ -156,7 +156,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         glassTint.layer?.addSublayer(sheen)
         container.addSubview(glassTint)
 
-        let icon = NSImageView(frame: NSRect(x: 28, y: 116, width: 32, height: 32))
+        let icon = NSImageView(frame: NSRect(x: 26, y: 39, width: 30, height: 30))
         icon.image = NSImage(
             systemSymbolName: "mic.fill",
             accessibilityDescription: "Voice input"
@@ -165,21 +165,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         icon.imageScaling = .scaleProportionallyUpOrDown
         container.addSubview(icon)
 
-        let heading = NSTextField(labelWithString: title)
-        heading.frame = NSRect(x: 72, y: 132, width: 396, height: 22)
-        heading.font = .systemFont(ofSize: 17, weight: .semibold)
-        heading.textColor = .labelColor
-        heading.lineBreakMode = .byTruncatingTail
-        container.addSubview(heading)
-
-        let hint = NSTextField(labelWithString: "Speak now, then release Fn to paste automatically")
-        hint.frame = NSRect(x: 72, y: 111, width: 396, height: 18)
-        hint.font = .systemFont(ofSize: 12.5, weight: .regular)
-        hint.textColor = .secondaryLabelColor
-        hint.lineBreakMode = .byTruncatingTail
-        container.addSubview(hint)
-
-        let scroll = NSScrollView(frame: NSRect(x: 24, y: 20, width: 452, height: 78))
+        let scroll = NSScrollView(frame: NSRect(x: 68, y: 18, width: 330, height: 76))
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
         scroll.borderType = .noBorder
