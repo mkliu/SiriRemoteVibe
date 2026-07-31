@@ -51,7 +51,7 @@ struct TuneSettings: Codable, Equatable {
         focusFollowsCursor: false, rdpVoiceBridgeEnabled: false,
         circularEnabled: true,
         circularMinRadius: 0.35, circularStartThreshold: 0.35, circularPixelsPerRadian: 75,
-        circularScrollEase: 0.3, circularInvert: true,
+        circularScrollEase: 0.3, circularInvert: false,
         circularAccelMin: 1.0, circularAccelMax: 2.5,
         circularAccelLowSpeed: 0.010, circularAccelHighSpeed: 0.070,
         circularAccelCurve: 1.0)
