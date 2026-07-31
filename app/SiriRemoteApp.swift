@@ -26,6 +26,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var touchMonitor: TouchMonitorWindowController?
     private var focusFollower: FocusFollowsCursor?
     private var holdHUD: HoldProgressHUD?
+    private var rdpVoiceBridge: RDPVoiceBridge?
+    private var focusFollowerWasEnabled = false
+    private var isRDPVoiceBridgeActive = false
     /// Last connection state the HUD reflected — nil until the first callback, so the initial
     /// connect still announces itself. Guards against one physical connect showing several cards.
     private var lastConnectedState: Bool?
@@ -34,6 +37,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var builtinMicFeeder: BuiltinMicFeeder?
     /// Mirror of the tune flag — the shake→highlight path is gated on this (see `applyTune`).
     private var findCursorEnabled = true
+    private var rdpVoiceBridgeEnabled = false
+    private var ringAppSwitchesRemote = false
+    private var lastRemoteAppSwitchStep: CFTimeInterval = 0
+    private var activeAppSwitchProfile = AppSwitchProfile.defaults["default"]!
+    private var appSwitchProfiles = AppSwitchProfile.defaults
+    private var remoteAppSwitchStepInterval = RingAppSwitchSettings.default.remoteStepInterval
 
     // Config engine (SiriRemoteCore)
     private var controller: Controller?
@@ -47,7 +56,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     private var tunePersistWork: DispatchWorkItem?
     
     func applicationDidFinishLaunching(_ notification: Notification) {
-        print("🚀 HyperVibe starting...")
+        print("🚀 SiriRemoteVibe starting...")
 
         // `--enable-login-item` / `--disable-login-item`: apply and exit, before anything is wired
         // up or the remote is seized. Registration has to come from the app bundle itself, so this
@@ -271,6 +280,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
             self?.settingsModel?.config = reloaded   // keep the Layout tab in sync on hot-reload
             self?.appWheel?.configure(apps: reloaded.settings.appWheel)   // and the launcher's app list
+            self?.applyBehaviorSettings(reloaded.settings)
             // Live-tune: re-seed tuning from the config's `settings` so editing config.jsonc updates
             // cursor feel / thresholds immediately. The @Published didSet applies it (→ applyTune)
             // only when the values actually changed, so mapping-only edits don't churn.
@@ -283,11 +293,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let touch = TouchHandler(cursorController: cursorController)
         touchHandler = touch
         touch.scrollScale = menuBarManager.scrollSpeed.scale
-        // The outer-ring gesture is vertical in the base layer and horizontal in Layer 1. Listen to
-        // Controller rather than only the sticky-layer HUD callback so momentary L1 holds work too.
-        engineController.onLayerChanged = { [weak touch] layer in
-            touch?.circularScrollAxis = layer == "L1" ? .horizontal : .vertical
-        }
+        // Outer-ring behavior is selected by dwell: immediate rotation scrolls, while a brief
+        // stationary hold enters app switching. Home/L1 no longer changes the ring by itself.
+        touch.circularScrollAxis = .vertical
         touch.onSwipe = { [weak self] direction in
             // Swipes are config-driven only. An unbound swipe does nothing — no native fallback,
             // so HyperVibe's Claude-Code default swipe keys (e.g. right = Shift+Tab) no longer
@@ -305,6 +313,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 print("👐 tap.two (config)")
             }
         }
+        touch.onLayerCircularStep = { [weak self] direction in
+            guard let self else { return }
+            let modifier = Self.appSwitchModifier(self.activeAppSwitchProfile.modifier)
+            let reverseFlags = Self.appSwitchReverseFlags(
+                self.activeAppSwitchProfile.reverseModifier)
+            if self.ringAppSwitchesRemote {
+                let now = CACurrentMediaTime()
+                guard now - self.lastRemoteAppSwitchStep
+                        >= self.effectiveAppSwitchStepInterval else { return }
+                self.lastRemoteAppSwitchStep = now
+                NativeAppSwitcher.step(
+                    direction,
+                    modifier: modifier,
+                    reverseFlags: reverseFlags)
+            } else {
+                NativeAppSwitcher.step(
+                    direction,
+                    modifier: modifier,
+                    reverseFlags: reverseFlags)
+            }
+        }
+        touch.onLayerCircularEnd = { [weak self] in
+            if self != nil {
+                NativeAppSwitcher.commit()
+            }
+        }
         // Find-my-cursor: a cursor shake flashes a highlight. Gated on the enabled setting
         // (`findCursorEnabled`, kept in sync by applyTune) so it can be toggled live.
         // Layer HUD: show a macOS-style overlay when a sticky layer toggles on/off.
@@ -312,6 +346,33 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         layerHUD = hud
         remoteInputHandler?.onLayerToggle = { on, name in
             on ? hud.showOn(name) : hud.showOff(name)
+        }
+        touch.onRingAppModeChanged = { [weak self] on in
+            guard let self else { return }
+            if on {
+                let bundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                self.activeAppSwitchProfile = bundleID.flatMap { self.appSwitchProfiles[$0] }
+                    ?? self.appSwitchProfiles["default"]
+                    ?? AppSwitchProfile.defaults["default"]!
+                let modifier = Self.appSwitchModifier(self.activeAppSwitchProfile.modifier)
+                self.ringAppSwitchesRemote = modifier == .option
+                if self.ringAppSwitchesRemote {
+                    self.lastRemoteAppSwitchStep = CACurrentMediaTime()
+                    NativeAppSwitcher.step(
+                        1,
+                        modifier: modifier,
+                        reverseFlags: Self.appSwitchReverseFlags(
+                            self.activeAppSwitchProfile.reverseModifier))
+                } else {
+                    NativeAppSwitcher.step(
+                        1,
+                        modifier: modifier,
+                        reverseFlags: Self.appSwitchReverseFlags(
+                            self.activeAppSwitchProfile.reverseModifier))
+                }
+            } else {
+                NativeAppSwitcher.commit()
+            }
         }
 
         // Release-to-select needs to be visible: a track that fills while a button is held, with a
@@ -373,6 +434,32 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // config's value is what switches it on — it starts disabled and never self-enables.
         focusFollower = FocusFollowsCursor()
         applyTune(model.tune)   // touchHandler + remoteInputHandler now exist — push the tuning
+        applyBehaviorSettings(config.settings)
+        let voiceBridge = RDPVoiceBridge()
+        rdpVoiceBridge = voiceBridge
+        voiceBridge.onFinished = { [weak self] in
+            guard let self else { return }
+            self.isRDPVoiceBridgeActive = false
+            self.focusFollower?.enabled = self.focusFollowerWasEnabled
+        }
+        remoteInputHandler?.onFunctionVoice = { [weak self, weak voiceBridge] pressed in
+            guard let self, let voiceBridge else { return false }
+            if pressed {
+                guard self.rdpVoiceBridgeEnabled else { return false }
+                self.focusFollowerWasEnabled = self.focusFollower?.enabled ?? false
+                self.focusFollower?.enabled = false
+                self.isRDPVoiceBridgeActive = true
+                let started = voiceBridge.begin()
+                if !started {
+                    self.isRDPVoiceBridgeActive = false
+                    self.focusFollower?.enabled = self.focusFollowerWasEnabled
+                }
+                return started
+            }
+            guard self.isRDPVoiceBridgeActive else { return false }
+            voiceBridge.end()
+            return true
+        }
         remoteInputHandler?.onButtonActivity = { [weak self] in
             self?.touchHandler?.tryReconnectTrackpad()
         }
@@ -452,6 +539,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// Push UI tuning values into the running touch handler (initial + on every settings change).
     private func applyTune(_ t: TuneSettings) {
         touchHandler?.cursorSpeed = CGFloat(t.cursorSpeed)
+        touchHandler?.swipeMinDistance = CGFloat(t.swipeDistance)
+        touchHandler?.swipeMaxDuration = t.swipeDuration
+        touchHandler?.swipeAxisRatio = CGFloat(t.swipeAxisRatio)
         touchHandler?.cursorDeadzone = CGFloat(t.cursorDeadzone)
         touchHandler?.accelMin = CGFloat(t.accelMin)
         touchHandler?.accelMax = CGFloat(t.accelMax)
@@ -468,6 +558,44 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteInputHandler?.spacesModeWindow = t.spacesModeWindow
         findCursorEnabled = t.findCursorEnabled
         focusFollower?.enabled = t.focusFollowsCursor
+        rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
+    }
+
+    private func applyBehaviorSettings(_ settings: Config.Settings) {
+        touchHandler?.gestureSettings = settings.gestures
+        remoteInputHandler?.selectHoldSettings = settings.selectHold
+        remoteInputHandler?.layerActivation = settings.layerActivation
+        SmartBack.configure(settings.smartBack)
+        appSwitchProfiles = settings.appSwitchProfiles
+        remoteAppSwitchStepInterval = settings.gestures.ringAppSwitch.remoteStepInterval
+        VirtualHIDInput.shared.configure(enabled: settings.universalControlInputEnabled)
+    }
+
+    private static func appSwitchModifier(_ value: String) -> NativeAppSwitcher.Modifier {
+        switch value.lowercased() {
+        case "opt", "option", "alt": return .option
+        default: return .command
+        }
+    }
+
+    private static func appSwitchReverseFlags(_ value: String) -> CGEventFlags {
+        switch value.lowercased() {
+        case "", "none": return []
+        case "cmd", "command":
+            return CGEventFlags(rawValue: CGEventFlags.maskCommand.rawValue | 0x8)
+        case "opt", "option", "alt":
+            return CGEventFlags(rawValue: CGEventFlags.maskAlternate.rawValue | 0x20)
+        case "ctrl", "control":
+            return CGEventFlags(rawValue: CGEventFlags.maskControl.rawValue | 0x1)
+        default:
+            return CGEventFlags(rawValue: CGEventFlags.maskShift.rawValue | 0x2)
+        }
+    }
+
+    private var effectiveAppSwitchStepInterval: TimeInterval {
+        activeAppSwitchProfile.stepInterval > 0
+            ? activeAppSwitchProfile.stepInterval
+            : remoteAppSwitchStepInterval
     }
 
     /// Persist Tuning-tab changes back into config.jsonc so config stays the single source of truth
@@ -486,6 +614,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         let t = model.tune
         let merged = base.withSettingsUpdated { s in
             s.cursorSpeed = t.cursorSpeed
+            s.swipeDistance = t.swipeDistance
+            s.swipeDuration = t.swipeDuration
+            s.swipeAxisRatio = t.swipeAxisRatio
             s.cursorDeadzone = t.cursorDeadzone
             s.accelMin = t.accelMin
             s.accelMax = t.accelMax
@@ -501,6 +632,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             s.spacesModeWindow = t.spacesModeWindow
             s.findCursorEnabled = t.findCursorEnabled
             s.focusFollowsCursor = t.focusFollowsCursor
+            s.rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
             s.circularScroll = t.circularConfig
         }
         // No change (e.g. this fire came from a hot-reload re-seed) → don't churn the file.
@@ -517,6 +649,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// in the Dock) opens the Settings window. This is the reliable way to reach the UI when the
     /// menu-bar icon is hidden — e.g. squeezed behind the notch on a crowded menu bar.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !isRDPVoiceBridgeActive else { return false }
         settingsWindow?.show()
         return true
     }
@@ -542,6 +675,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         // termination. Anything system-visible has to be undone on this thread, now.
         remoteInputHandler?.setRemoteDevice(nil)
         remoteInputHandler?.endStickyDrag()
+        rdpVoiceBridge?.cancel()
+        NativeAppSwitcher.commit()
 
         // Flush a debounced tune write instead of letting it die with the process. config.jsonc is
         // the single source of truth and tuning re-seeds from it at launch, so a slider moved within

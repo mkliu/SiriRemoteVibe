@@ -10,6 +10,9 @@ import Foundation
 
 struct TuneSettings: Codable, Equatable {
     var cursorSpeed: Double
+    var swipeDistance: Double
+    var swipeDuration: Double
+    var swipeAxisRatio: Double
     var cursorDeadzone: Double
     var accelMin: Double
     var accelMax: Double
@@ -25,6 +28,7 @@ struct TuneSettings: Codable, Equatable {
     var spacesModeWindow: Double
     var findCursorEnabled: Bool
     var focusFollowsCursor: Bool
+    var rdpVoiceBridgeEnabled: Bool
     var circularEnabled: Bool
     var circularMinRadius: Double
     var circularStartThreshold: Double
@@ -39,11 +43,12 @@ struct TuneSettings: Codable, Equatable {
     var circularAccelCurve: Double
 
     static let `default` = TuneSettings(
-        cursorSpeed: 0.6, cursorDeadzone: 0.006, accelMin: 0.4, accelMax: 2.6,
+        cursorSpeed: 0.6, swipeDistance: 0.18, swipeDuration: 0.55, swipeAxisRatio: 1.35,
+        cursorDeadzone: 0.006, accelMin: 0.4, accelMax: 2.6,
         accelLowSpeed: 0.008, accelHighSpeed: 0.06, clickRiseThreshold: 0.1, pressMoveMax: 0.025,
         holdThreshold: 0.5, holdThreshold2: 1.0, holdThreshold3: 1.6, holdCancelGrace: 1.0,
         doubleTapWindow: 0.3, spacesModeWindow: 5.0, findCursorEnabled: true,
-        focusFollowsCursor: false,
+        focusFollowsCursor: false, rdpVoiceBridgeEnabled: false,
         circularEnabled: true,
         circularMinRadius: 0.35, circularStartThreshold: 0.35, circularPixelsPerRadian: 75,
         circularScrollEase: 0.3, circularInvert: false,
@@ -54,6 +59,9 @@ struct TuneSettings: Codable, Equatable {
     /// Seed from the config file's settings block (used on first run only).
     init(seed s: Config.Settings) {
         cursorSpeed = s.cursorSpeed
+        swipeDistance = s.swipeDistance
+        swipeDuration = s.swipeDuration
+        swipeAxisRatio = s.swipeAxisRatio
         cursorDeadzone = s.cursorDeadzone
         accelMin = s.accelMin
         accelMax = s.accelMax
@@ -69,6 +77,7 @@ struct TuneSettings: Codable, Equatable {
         spacesModeWindow = s.spacesModeWindow
         findCursorEnabled = s.findCursorEnabled
         focusFollowsCursor = s.focusFollowsCursor
+        rdpVoiceBridgeEnabled = s.rdpVoiceBridgeEnabled
         circularEnabled = s.circularScroll.enabled
         circularMinRadius = s.circularScroll.minRadius
         circularStartThreshold = s.circularScroll.startThreshold
@@ -82,12 +91,14 @@ struct TuneSettings: Codable, Equatable {
         circularAccelCurve = s.circularScroll.accelCurve
     }
 
-    init(cursorSpeed: Double, cursorDeadzone: Double, accelMin: Double, accelMax: Double,
+    init(cursorSpeed: Double, swipeDistance: Double, swipeDuration: Double, swipeAxisRatio: Double,
+         cursorDeadzone: Double, accelMin: Double, accelMax: Double,
          accelLowSpeed: Double, accelHighSpeed: Double, clickRiseThreshold: Double,
          pressMoveMax: Double, holdThreshold: Double, holdThreshold2: Double, holdThreshold3: Double,
          holdCancelGrace: Double,
          doubleTapWindow: Double,
          spacesModeWindow: Double, findCursorEnabled: Bool, focusFollowsCursor: Bool,
+         rdpVoiceBridgeEnabled: Bool,
          circularEnabled: Bool,
          circularMinRadius: Double, circularStartThreshold: Double, circularPixelsPerRadian: Double,
          circularScrollEase: Double, circularInvert: Bool,
@@ -95,6 +106,9 @@ struct TuneSettings: Codable, Equatable {
          circularAccelLowSpeed: Double, circularAccelHighSpeed: Double,
          circularAccelCurve: Double) {
         self.cursorSpeed = cursorSpeed
+        self.swipeDistance = swipeDistance
+        self.swipeDuration = swipeDuration
+        self.swipeAxisRatio = swipeAxisRatio
         self.cursorDeadzone = cursorDeadzone
         self.accelMin = accelMin
         self.accelMax = accelMax
@@ -110,6 +124,7 @@ struct TuneSettings: Codable, Equatable {
         self.spacesModeWindow = spacesModeWindow
         self.findCursorEnabled = findCursorEnabled
         self.focusFollowsCursor = focusFollowsCursor
+        self.rdpVoiceBridgeEnabled = rdpVoiceBridgeEnabled
         self.circularEnabled = circularEnabled
         self.circularMinRadius = circularMinRadius
         self.circularStartThreshold = circularStartThreshold

@@ -55,12 +55,12 @@ cp examples/config.vibe-coding.jsonc ~/.config/siriremote/config.jsonc
 cd app
 ./build.sh
 HYPERVIBE_SIGN_MODE=adhoc ./create_app_bundle.sh
-open HyperVibe.app
+open SiriRemoteVibe.app
 ```
 
 Grant **Accessibility** and **Input Monitoring** under
 **System Settings → Privacy & Security**. The current internal app-bundle name is still
-`HyperVibe.app`; the public project name is SiriRemoteVibe.
+`SiriRemoteVibe.app`.
 
 The app runs in the menu bar. Open **Settings** there to tune cursor speed or edit mappings visually.
 
@@ -90,3 +90,16 @@ is retained in [`NOTICE`](NOTICE).
 
 SiriRemoteVibe is licensed under **GPL-3.0-or-later**. Third-party notices for HyperVibe,
 BlackHole, and Opus are retained in [`NOTICE`](NOTICE) and the corresponding `mic/` directories.
+## Optional Universal Control input
+
+SiriRemoteVibe can route its relative mouse and keyboard reports through an existing
+Karabiner-Elements VirtualHID driver so the remote follows Apple's Universal Control pointer onto
+an iPad. This setup is optional and disabled by default.
+
+1. Install and activate Karabiner-Elements 15.9 or another release using VirtualHIDDevice 6.8.0.
+2. Run `tools/install-virtualhid-helper.sh` once. The installer requests one administrator approval
+   and installs a persistent, UID-restricted helper.
+3. Enable **Behavior → Cross-Device Input** in SiriRemoteVibe Settings.
+
+Without the helper, or when the option is disabled, SiriRemoteVibe continues using its normal local
+CGEvent backend.

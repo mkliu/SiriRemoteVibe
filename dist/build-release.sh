@@ -30,7 +30,7 @@ APP_VERSION="${RELEASE_VERSION%%-*}"
 BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-1}"
 COMMIT="$(git rev-parse HEAD)"
 OPUS_PREFIX="$(dist/build-opus.sh)"
-APP_STAGE="$ROOT/dist/build/staging/$RELEASE_VERSION/HyperVibe.app"
+APP_STAGE="$ROOT/dist/build/staging/$RELEASE_VERSION/SiriRemoteVibe.app"
 
 case "$APP_STAGE" in
     "$ROOT/app/"*)
@@ -42,7 +42,7 @@ esac
 /bin/rm -rf "$ROOT/dist/build/staging/$RELEASE_VERSION"
 /bin/mkdir -p "$(dirname "$APP_STAGE")"
 
-echo "→ building HyperVibe $APP_VERSION ($COMMIT)"
+echo "→ building SiriRemoteVibe $APP_VERSION ($COMMIT)"
 (
     cd app
     ./build.sh

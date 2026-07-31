@@ -103,13 +103,19 @@ final class ConfigLoaderTests: XCTestCase {
             "{ \"settings\": { \"defaultMode\": \"g\" }, \"modes\": { \"g\": {} } }")
         XCTAssertEqual(defaults.settings.cursorSpeed, 0.6)
         XCTAssertEqual(defaults.settings.cursorDeadzone, 0.006)
+        XCTAssertFalse(defaults.settings.rdpVoiceBridgeEnabled)
+        XCTAssertFalse(defaults.settings.universalControlInputEnabled)
 
         let overridden = try ConfigLoader.load("""
-        { "settings": { "defaultMode": "g", "cursorSpeed": 0.35, "cursorDeadzone": 0.01 },
+        { "settings": { "defaultMode": "g", "cursorSpeed": 0.35, "cursorDeadzone": 0.01,
+                        "rdpVoiceBridgeEnabled": true,
+                        "universalControlInputEnabled": true },
           "modes": { "g": {} } }
         """)
         XCTAssertEqual(overridden.settings.cursorSpeed, 0.35)
         XCTAssertEqual(overridden.settings.cursorDeadzone, 0.01)
+        XCTAssertTrue(overridden.settings.rdpVoiceBridgeEnabled)
+        XCTAssertTrue(overridden.settings.universalControlInputEnabled)
     }
 
     func testHoldStageThresholdsDefaultsAndOverrides() throws {

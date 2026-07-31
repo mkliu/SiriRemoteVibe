@@ -18,8 +18,8 @@ fi
 APP_VERSION="${VERSION%%-*}"
 BUILD_NUMBER="${HYPERVIBE_BUILD_NUMBER:-1}"
 OUT="$ROOT/dist/build/$VERSION"
-APP_ZIP="$OUT/HyperVibe-$VERSION-macOS-arm64.zip"
-FULL_ZIP="$OUT/HyperVibe-Full-Setup-$VERSION-arm64.zip"
+APP_ZIP="$OUT/SiriRemoteVibe-$VERSION-macOS-arm64.zip"
+FULL_ZIP="$OUT/SiriRemoteVibe-Full-Setup-$VERSION-arm64.zip"
 CHECKSUMS="$OUT/SHA256SUMS.txt"
 
 for required in "$APP_ZIP" "$FULL_ZIP" "$CHECKSUMS"; do
@@ -39,10 +39,10 @@ echo "→ auditing archive checksums"
 /usr/bin/ditto -x -k "$APP_ZIP" "$AUDIT_DIR/app-only"
 /usr/bin/ditto -x -k "$FULL_ZIP" "$AUDIT_DIR/full"
 
-APP="$AUDIT_DIR/app-only/HyperVibe.app"
-SETUP="$AUDIT_DIR/full/HyperVibe Setup.app"
+APP="$AUDIT_DIR/app-only/SiriRemoteVibe.app"
+SETUP="$AUDIT_DIR/full/SiriRemoteVibe Setup.app"
 PAYLOAD="$SETUP/Contents/Resources/payload"
-UNINSTALL="$PAYLOAD/HyperVibe Uninstall.app"
+UNINSTALL="$PAYLOAD/SiriRemoteVibe Uninstall.app"
 
 for required in "$APP" "$SETUP" "$UNINSTALL" "$PAYLOAD/PAYLOAD-SHA256SUMS.txt"; do
     [ -e "$required" ] || { echo "missing archive member: $required" >&2; exit 1; }
@@ -69,7 +69,7 @@ for bundle in "$APP" "$SETUP" "$UNINSTALL" "$PAYLOAD/SiriRemoteMic.driver"; do
     }
 done
 
-for binary in "$APP/Contents/MacOS/HyperVibe" "$PAYLOAD/srm_router" "$PAYLOAD/srm_captured" \
+for binary in "$APP/Contents/MacOS/SiriRemoteVibe" "$PAYLOAD/srm_router" "$PAYLOAD/srm_captured" \
     "$PAYLOAD/SiriRemoteMic.driver/Contents/MacOS/SiriRemoteMic"; do
     [ "$(/usr/bin/lipo -archs "$binary")" = "arm64" ] || {
         echo "non-arm64 shipping binary: $binary" >&2

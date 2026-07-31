@@ -633,7 +633,8 @@ private struct ActionSlotEditor: View {
              applescript = "AppleScript", space = "Switch space", brightness = "Brightness",
              layer = "Layer", mode = "Mode", repeatKey = "Repeat key",
              fullscreen = "Full screen", minimize = "Minimise",
-             closeWindow = "Close window", appWheel = "App wheel"
+             closeWindow = "Close window", appWheel = "App wheel",
+             smartBack = "Smart back"
         var id: String { rawValue }
     }
 
@@ -669,6 +670,7 @@ private struct ActionSlotEditor: View {
                     Text(Kind.media.rawValue).tag(Kind.media)
                     Text(Kind.mouse.rawValue).tag(Kind.mouse)
                     Text(Kind.brightness.rawValue).tag(Kind.brightness)
+                    Text(Kind.smartBack.rawValue).tag(Kind.smartBack)
                 }
                 Section("Apps & web") {
                     Text(Kind.launchApp.rawValue).tag(Kind.launchApp)
@@ -705,6 +707,9 @@ private struct ActionSlotEditor: View {
             Text("presses the window's red close button").foregroundStyle(.secondary).font(.system(size: 12))
         case .appWheel:
             Text("opens the radial launcher (settings.appWheel)").foregroundStyle(.secondary).font(.system(size: 12))
+        case .smartBack:
+            Text("Delete in editable text; otherwise navigate back")
+                .foregroundStyle(.secondary).font(.system(size: 12))
         case .keystroke, .repeatKey:
             TextField("cmd+shift+t", text: $text).textFieldStyle(.roundedBorder).frame(width: 170)
                 .focused($focused).onSubmit(commit)
@@ -774,6 +779,7 @@ private struct ActionSlotEditor: View {
         case .minimize:               kind = .minimize
         case .closeWindow:            kind = .closeWindow
         case .appWheel:               kind = .appWheel
+        case .smartBack:              kind = .smartBack
         case .repeatKey(let k, let d, let i): kind = .repeatKey; text = k; repDelay = d; repInterval = i
         case .brightness(let v):      kind = .brightness; value = v
         }
@@ -811,6 +817,7 @@ private struct ActionSlotEditor: View {
         case .minimize:    return .minimize
         case .closeWindow: return .closeWindow
         case .appWheel:    return .appWheel
+        case .smartBack:   return .smartBack
         case .layer:       return pick.isEmpty ? nil : .layer(pick)
         case .mode:        return pick.isEmpty ? nil : .mode(to: pick)
         case .brightness:  return .brightness(value)

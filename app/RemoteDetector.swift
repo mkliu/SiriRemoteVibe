@@ -98,7 +98,7 @@ class RemoteDetector {
             let granted = IOHIDRequestAccess(kIOHIDRequestTypeListenEvent)
             rmDebug("🔐 Input Monitoring access: " + (granted
                 ? "granted"
-                : "NOT granted — enable HyperVibe in System Settings → Privacy & Security → Input Monitoring, then relaunch"))
+                : "NOT granted — enable SiriRemoteVibe in System Settings → Privacy & Security → Input Monitoring, then relaunch"))
         }
 
         let openResult = IOHIDManagerOpen(manager, IOOptionBits(kIOHIDOptionsTypeNone))

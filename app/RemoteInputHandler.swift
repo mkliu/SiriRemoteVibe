@@ -101,6 +101,7 @@ class RemoteInputHandler {
     /// and reverts to it on release. A newer layer press overwrites the held-button tracking.
     private var layerButton: String?     // HID button currently held as a layer key
     private var layerName: String?       // the layer that button engaged
+    private var activeLayerActivation: LayerActivation = .both
     private var layerUsed = false        // another key was pressed during this hold → momentary use
     private var stickyLayer: String?     // toggled-on layer that persists after release (nil = none)
     private var stickyButton: String?    // the button that toggled `stickyLayer` on — re-tapping it
@@ -162,10 +163,13 @@ class RemoteInputHandler {
     /// A repeat-key button with an explicit `.tap` binding waits briefly before holding its base
     /// key. Releasing during that window fires `.tap`; holding past it starts the normal repeat.
     private var repeatKeyPending: [String: DispatchWorkItem] = [:]
+    private var bridgedFunctionVoiceButtons: Set<String> = []
+    /// Return true to consume a held Fn binding through an app-specific voice bridge.
+    var onFunctionVoice: ((_ pressed: Bool) -> Bool)?
     /// Repeat keys currently held DOWN (a true held key, not rapid re-tapping). buttonName → the
     /// parsed combo pressed by `Keys.holdBegin`. Released ONLY through `stopKeyRepeat`; every
     /// teardown path funnels there, so a held key can never survive its button and stick down.
-    private var heldRepeatKeys: [String: KeyMap.Combo] = [:]
+    private var heldRepeatKeys: [String: Keys.HeldKey] = [:]
     /// Buttons whose current press actually ENGAGED a held-key repeat (held past the onset, not a quick
     /// tap). Outlives `stopKeyRepeat` (which runs before `handleTapRelease` and clears `heldRepeatKeys`),
     /// so release can tell a plain hold from a quick tap; cleared on the next press. Used to suppress a
@@ -208,9 +212,6 @@ class RemoteInputHandler {
     /// Called on any button activity; use to trigger trackpad re-scan after remote wake.
     var onButtonActivity: (() -> Void)?
     
-    // First press after connection: do not perform action (sound already played at connect).
-    private var isFirstPressAfterConnection = false
-    
     // Click/drag state
     private var isSelectPressed = false
     private var selectPressTime: UInt64 = 0
@@ -227,15 +228,15 @@ class RemoteInputHandler {
     /// This REPLACES drag-while-held rather than layering on top of it. A tiered design (0.25s
     /// ordinary drag, 0.5s sticky) cannot work: dragging something involves moving, moving takes a
     /// second or two, so every ordinary drag would cross the deeper threshold anyway.
-    private let stickyDragThreshold: Double = 0.5
+    var selectHoldSettings = SelectHoldSettings.default
+    var layerActivation: [String: LayerActivation] = [:]
     private var isStickyDragging = false
     /// The press currently down is the one that DROPPED a sticky drag. Its release must not also
     /// click: the drop already sent mouseUp, and an extra click would land wherever you dropped.
     private var isDropPress = false
 
-    /// Select is hardcoded rather than config-driven, but its hold must still LOOK like every other
-    /// hold — the same progress card, not a second style of its own. These are the two faces it
-    /// shows: releasing now (a click) and holding on (pick the item up).
+    /// Select keeps its built-in sticky-drag hold, while its short press may be overridden by a
+    /// `select` config binding. Without one it remains a normal left click.
     private static let selectTapPresentation =
         Config.Presentation(label: "Click", icon: "cursorarrow.click")
     private static let selectDragPresentation =
@@ -317,7 +318,6 @@ class RemoteInputHandler {
                 IOHIDDeviceClose(d, IOOptionBits(kIOHIDOptionsTypeNone))
             }
             devices.removeAll()
-            isFirstPressAfterConnection = false
             return
         }
         
@@ -359,7 +359,6 @@ class RemoteInputHandler {
             }
             IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
             devices.append(device)
-            isFirstPressAfterConnection = true
         } else {
             rmDebug(String(format: "⚠️ FAILED to %@ HID device usage=0x%X/0x%X (IOReturn=0x%X) — retrying non-exclusive",
                            shouldSeize ? "seize" : "open", usagePage, usage, openResult))
@@ -376,7 +375,6 @@ class RemoteInputHandler {
                 }
                 IOHIDDeviceScheduleWithRunLoop(device, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
                 devices.append(device)
-                isFirstPressAfterConnection = true
             }
         }
     }
@@ -654,12 +652,6 @@ class RemoteInputHandler {
             stopKeyRepeat(buttonName)
         }
 
-        // First key-down after connection: skip so the connect handshake doesn't fire an action.
-        if intValue == 1 && isFirstPressAfterConnection {
-            isFirstPressAfterConnection = false
-            return
-        }
-
         // Inside the Power input guard, other buttons are read and tracked but must not fire their
         // bindings — a button clipped while reaching for Power should do nothing. Power itself is
         // exempt so its own press/release still work normally.
@@ -706,9 +698,39 @@ class RemoteInputHandler {
         if layerButton != nil { layerUsed = true }
     }
 
+    private var virtualPushToTalkOpen: [String: String] = [:]
+
+    func handleVirtualPushToTalk(key: String, pressed: Bool) {
+        guard let controller else { return }
+        if pressed {
+            guard case let .pushToTalk(keys)? = controller.resolvedAction(for: key) else { return }
+            virtualPushToTalkOpen[key] = keys
+            Keys.synthesize(keys)
+            print("🔘 \(key) → pushToTalk '\(keys)' (press edge)")
+        } else if let keys = virtualPushToTalkOpen.removeValue(forKey: key) {
+            Keys.synthesize(keys)
+            print("🔘 \(key) → pushToTalk '\(keys)' (release edge)")
+        }
+    }
+
     private func routeButton(_ buttonName: String, pressed: Bool) {
         guard let controller = controller else { return }
         let tapKey = RemoteInputHandler.configKey(for: buttonName)
+        markLayerUsed(byButton: buttonName, pressed: pressed)
+        if case .smartBack? = controller.resolvedAction(for: tapKey) {
+            if pressed {
+                if case let .keystroke(keys) = SmartBack.currentAction(),
+                   SmartBack.isEditingText() {
+                    startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
+                                   delay: autoRepeatDelay, interval: keystrokeRepeatInterval)
+                } else {
+                    SmartBack.perform()
+                }
+            } else {
+                stopKeyRepeat(buttonName)
+            }
+            return
+        }
         // Capture release selection once. The layer branch and the hold-dispatch branch must make
         // the same decision even if this release lands exactly on a stage boundary.
         let releaseHoldSelection = pressed ? nil : currentHoldSelection(for: buttonName)
@@ -716,8 +738,6 @@ class RemoteInputHandler {
         // If a layer button is being held momentarily, ANY other button press "uses" it (so its
         // release reverts the layer instead of toggling it sticky). Mark this FIRST — before the
         // Spaces / repeatKey early-returns — so a repeat-bound or Spaces key still counts as a use.
-        markLayerUsed(byButton: buttonName, pressed: pressed)
-
         // 1) Spaces Mode: while armed, the ring becomes a desktop switcher. Intercept on press,
         //    BEFORE any config dispatch, and consume so the normal binding doesn't also fire.
         //    (ring.up long-press is handled in the hold path below so a hold can toggle it off.)
@@ -819,6 +839,10 @@ class RemoteInputHandler {
         // Any release of a button that has a live repeat timer MUST stop it — even if the key no
         // longer resolves to `.repeatKey` (config hot-reload or an app/mode switch mid-hold, e.g. the
         // repeating Delete closed the window and focus moved). Otherwise the timer runs forever.
+        if !pressed, bridgedFunctionVoiceButtons.remove(buttonName) != nil {
+            _ = onFunctionVoice?(false)
+            return
+        }
         if !pressed, repeatTimers[buttonName] != nil {
             stopKeyRepeat(buttonName)
             return
@@ -837,8 +861,9 @@ class RemoteInputHandler {
                     let work = DispatchWorkItem { [weak self] in
                         guard let self = self, self.buttonState[buttonName] == true else { return }
                         self.repeatKeyPending.removeValue(forKey: buttonName)
-                        self.startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
-                                            delay: delay, interval: interval)
+                        self.startRepeatOrFunctionVoice(
+                            buttonName, tapKey: tapKey, keys: keys,
+                            delay: delay, interval: interval)
                     }
                     repeatKeyPending[buttonName] = work
                     DispatchQueue.main.asyncAfter(
@@ -846,8 +871,9 @@ class RemoteInputHandler {
                         execute: work
                     )
                 } else {
-                    startKeyRepeat(buttonName, tapKey: tapKey, keys: keys,
-                                   delay: delay, interval: interval)
+                    startRepeatOrFunctionVoice(
+                        buttonName, tapKey: tapKey, keys: keys,
+                        delay: delay, interval: interval)
                 }
             } else {
                 stopKeyRepeat(buttonName)
@@ -867,9 +893,26 @@ class RemoteInputHandler {
             if case let .layer(name)? = controller.resolvedAction(for: tapKey) { engage = name }
             else if buttonName == stickyButton, let s = stickyLayer { engage = s }
             if let name = engage {
+                let activation = layerActivation[tapKey] ?? layerActivation[name] ?? .both
+                if activation == .toggle {
+                    if stickyLayer == name {
+                        stickyLayer = nil
+                        stickyButton = nil
+                        controller.popLayer()
+                        onLayerToggle?(false, name)
+                    } else {
+                        stickyLayer = name
+                        stickyButton = buttonName
+                        controller.pushLayer(name)
+                        onLayerToggle?(true, name)
+                    }
+                    print("🔘 \(tapKey) → layer '\(name)' (toggle)")
+                    return
+                }
                 controller.pushLayer(name)          // engage immediately → momentary has no latency
                 layerButton = buttonName
                 layerName = name
+                activeLayerActivation = activation
                 layerUsed = false
                 print("🔘 \(tapKey) → layer '\(name)' (engage)")
 
@@ -888,7 +931,7 @@ class RemoteInputHandler {
                 unwindMomentaryLayer()
             } else {
                 let name = layerName ?? ""
-                if layerUsed {
+                if activeLayerActivation == .momentary || layerUsed {
                     if let s = stickyLayer { controller.pushLayer(s) } else { controller.popLayer() }
                     print("🔘 \(tapKey) → layer '\(name)' (momentary release)")
                 } else if stickyLayer == name {
@@ -904,6 +947,7 @@ class RemoteInputHandler {
                 }
                 layerButton = nil
                 layerName = nil
+                activeLayerActivation = .both
                 layerUsed = false
                 // This release was a layer gesture, so the hold path below must not dispatch — but
                 // it still armed stage timers on the way in, and they have to be called off here.
@@ -1198,6 +1242,22 @@ class RemoteInputHandler {
                            delay: delay, interval: interval, pressNow: true)
     }
 
+    private func startRepeatOrFunctionVoice(
+        _ buttonName: String,
+        tapKey: String,
+        keys: String,
+        delay: Double,
+        interval: Double
+    ) {
+        let normalized = keys.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if ["fn", "function", "globe"].contains(normalized),
+           onFunctionVoice?(true) == true {
+            bridgedFunctionVoiceButtons.insert(buttonName)
+            return
+        }
+        startKeyRepeat(buttonName, tapKey: tapKey, keys: keys, delay: delay, interval: interval)
+    }
+
     /// Hold a keystroke DOWN and let it auto-repeat as a GENUINE held key — not the old rapid
     /// press-release re-tap. `holdBegin` presses it down (and, when `pressNow`, that IS the first
     /// character); each tick re-fires it with the OS auto-repeat flag while the key stays down;
@@ -1242,6 +1302,12 @@ class RemoteInputHandler {
             switch self.controller?.resolvedAction(for: tapKey) {
             case .repeatKey(let cur, _, _)?: sameKeys = cur
             case .keystroke(let cur)?:       sameKeys = cur
+            case .smartBack?:
+                if case let .keystroke(current) = SmartBack.currentAction() {
+                    sameKeys = current
+                } else {
+                    sameKeys = nil
+                }
             default:                         sameKeys = nil
             }
             guard sameKeys == keys else {
@@ -1449,6 +1515,7 @@ class RemoteInputHandler {
             // (release at 0.10s, press again at 0.20s) leaves the first press's closure to fire at
             // 0.25s and start a drag 0.05s into the second press — breaking double-click and
             // micro-dragging whatever is under the cursor.
+            let threshold = selectHoldSettings.threshold
             let work = DispatchWorkItem { [weak self] in
                 guard let self = self, self.isSelectPressed, !self.isDragging else { return }
                 self.dragStartWork = nil
@@ -1459,16 +1526,20 @@ class RemoteInputHandler {
                 self.cursorController.mouseDown()
                 self.onStickyDrag?(true)
             }
-            dragStartWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + stickyDragThreshold, execute: work)
+            if selectHoldSettings.enabled {
+                dragStartWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + threshold, execute: work)
+            }
 
             // Same card as any other hold. Not emitted for a drop press, which schedules nothing —
             // a filling track there would promise a drag that is not coming.
-            onHoldBegan?(CACurrentMediaTime(),
-                         (action: .mouse(op: "click"),
-                          presentation: RemoteInputHandler.selectTapPresentation),
-                         [(stickyDragThreshold, Action.mouse(op: "click"),
-                           RemoteInputHandler.selectDragPresentation, false)])
+            if selectHoldSettings.enabled {
+                onHoldBegan?(CACurrentMediaTime(),
+                             (action: .mouse(op: "click"),
+                              presentation: RemoteInputHandler.selectTapPresentation),
+                             [(threshold, Action.mouse(op: "click"),
+                               RemoteInputHandler.selectDragPresentation, false)])
+            }
         } else if !pressed && isSelectPressed {
             isSelectPressed = false
 
@@ -1482,8 +1553,12 @@ class RemoteInputHandler {
             } else if isDropPress {
                 isDropPress = false      // this press only dropped; it is not also a click
             } else {
-                print("🔘 Select button: Click")
-                cursorController.performClick()
+                if controller?.handle(InputEvent(key: "select")) == true {
+                    print("🔘 select (config)")
+                } else {
+                    print("🔘 Select button: Click")
+                    cursorController.performClick()
+                }
             }
 
             let clear = DispatchWorkItem { [weak self] in
@@ -1587,6 +1662,7 @@ class RemoteInputHandler {
             if let s = stickyLayer { controller?.pushLayer(s) } else { controller?.popLayer() }
             layerButton = nil
             layerName = nil
+            activeLayerActivation = .both
             layerUsed = false
         }
     }
@@ -1609,6 +1685,7 @@ class RemoteInputHandler {
         stickyButton = nil
         layerButton = nil
         layerName = nil
+        activeLayerActivation = .both
         layerUsed = false
         controller?.popLayer()
         if let name = had { onLayerToggle?(false, name) }
@@ -1638,6 +1715,7 @@ class RemoteInputHandler {
         if let sticky = stickyLayer { controller?.pushLayer(sticky) } else { controller?.popLayer() }
         layerButton = nil
         layerName = nil
+        activeLayerActivation = .both
         layerUsed = false
     }
 
@@ -1653,6 +1731,9 @@ class RemoteInputHandler {
         // was sent, so there is nothing to close.
         pushToTalkPending.removeValue(forKey: buttonName)?.cancel()
         repeatKeyPending.removeValue(forKey: buttonName)?.cancel()
+        if bridgedFunctionVoiceButtons.remove(buttonName) != nil {
+            _ = onFunctionVoice?(false)
+        }
         if let keys = pushToTalkOpen.removeValue(forKey: buttonName) {
             Keys.synthesize(keys)
         }

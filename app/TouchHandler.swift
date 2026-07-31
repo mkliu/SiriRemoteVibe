@@ -126,6 +126,8 @@ class TouchHandler {
     /// established Layer 0 vertical path. This is a small final-output speed adjustment only;
     /// both layers still share the exact acceleration curve calculated upstream.
     private let layer1HorizontalSpeedScale: Double = 1.3
+    private var layer1AppStepPixels: Double = 36
+    private var layer1AppRemainder: Double = 0
     /// Sub-pixel accumulator so smooth continuous rotation emits whole scroll pixels as they add up.
     private var scrollRemainder: Double = 0
     /// Press-to-click freeze: pressing to click makes contact (zTotal) spike upward. A per-frame
@@ -147,17 +149,46 @@ class TouchHandler {
     private var scrollEmitted: Double = 0
     private let tapMaxDuration: Double = 0.22
     private let tapMaxDistance: CGFloat = 0.07
-    // Swipe detection: velocity-gated single-finger flick. Distance > 35% of trackpad in < 350ms,
-    // with the dominant axis at least 2× the orthogonal axis (rejects diagonal wobble).
-    private let swipeMinDistance: CGFloat = 0.35
-    private let swipeMaxDuration: Double = 0.35
-    private let swipeAxisRatio: CGFloat = 2.0
+    var gestureSettings = GestureSettings.default {
+        didSet {
+            let ring = gestureSettings.ringAppSwitch
+            ringAppDwellDelay = ring.dwellDuration
+            ringAppMoveLimit = CGFloat(ring.dwellMoveTolerance)
+            layer1AppStepPixels = max(1, ring.stepDistance)
+        }
+    }
+    private var twoFingerTravel: CGFloat = 0
+    private var twoFingerStartPosition: CGPoint?
+    private var twoFingerLastPosition: CGPoint?
+    private var twoFingerStartTime: UInt64 = 0
+    private let stationaryHoldDelay: TimeInterval = 0.5
+    private let stationaryHoldMoveLimit: CGFloat = 0.045
+    private var stationaryHoldWork: DispatchWorkItem?
+    private var stationaryHoldActive = false
+    private var stationaryHoldDidFire = false
+    private var stationaryHoldCancelled = false
+    private var ringAppDwellDelay: TimeInterval = 0.30
+    private var ringAppMoveLimit: CGFloat = 0.06
+    private var ringAppDwellWork: DispatchWorkItem?
+    private var ringAppModeActive = false
+    private var ringAppModeDidFire = false
+    // Swipe detection tuning is hot-loaded from config. Defaults are intentionally forgiving on
+    // the remote's tiny 27 mm pad; users can tighten them without rebuilding.
+    var swipeMinDistance: CGFloat = 0.18
+    var swipeMaxDuration: Double = 0.55
+    var swipeAxisRatio: CGFloat = 1.35
     private var hadMultipleFingersInSession = false
 
     /// Fired on touch-up when a single-finger flick is detected. Dispatched on main.
     var onSwipe: ((SwipeDirection) -> Void)?
     /// Fired on touch-up for a still two-finger tap (a two-finger drag scrolls instead).
     var onTwoFingerTap: (() -> Void)?
+    /// Layer 1 outer-ring rotation becomes discrete app-switcher steps instead of horizontal scroll.
+    var onLayerCircularStep: ((Int) -> Void)?
+    var onLayerCircularEnd: (() -> Void)?
+    var onRingAppModeChanged: ((Bool) -> Void)?
+    /// A central one-finger dwell acts as a virtual push-to-talk button.
+    var onStationaryHoldChanged: ((Bool) -> Void)?
     /// Fired when the cursor is "shaken" (rapid horizontal back-and-forth) — used to trigger the
     /// find-my-cursor highlight. Dispatched on main. Wiring gates it on the enabled setting.
     var onShake: (() -> Void)?
@@ -310,9 +341,12 @@ class TouchHandler {
     }
     
     private func stopDevice() {
-        guard let dev = device else { return }
-        MTUnregisterContactFrameCallback(dev, touchCallback)
-        MTDeviceStop(dev)
+        finishStationaryHold()
+        finishRingAppMode()
+        if let dev = device {
+            MTUnregisterContactFrameCallback(dev, touchCallback)
+            MTDeviceStop(dev)
+        }
         device = nil
         
         print("📱 Trackpad device disconnected")
@@ -431,6 +465,8 @@ class TouchHandler {
         //     THROUGH the glass, so the same press also arrives here as a touch. Only the trackpad
         //     is muted; every other button keeps working.
         if RemoteInputHandler.isInputGuarded || RemoteInputHandler.isTouchGuarded {
+            finishStationaryHold()
+            finishRingAppMode()
             lastTouchPosition = nil
             lastTouchCount = 0
             return
@@ -484,6 +520,19 @@ class TouchHandler {
             hadMultipleFingersInSession = false
             circularActive = false
             didScroll = false
+            twoFingerTravel = 0
+            twoFingerStartPosition = nil
+            twoFingerLastPosition = nil
+            twoFingerStartTime = 0
+            stationaryHoldWork?.cancel()
+            stationaryHoldWork = nil
+            stationaryHoldActive = false
+            stationaryHoldDidFire = false
+            stationaryHoldCancelled = false
+            ringAppDwellWork?.cancel()
+            ringAppDwellWork = nil
+            ringAppModeActive = false
+            ringAppModeDidFire = false
             circularScrollPhaseStarted = false
             activeCircularScrollAxis = nil
             scrollRemainder = 0
@@ -495,6 +544,38 @@ class TouchHandler {
             // the ring, so "landed on the ring" and "is on the ring" cannot disagree.
             let landing = hypot(Double(currentPos.x) - 0.5, Double(currentPos.y) - 0.5)
             circularEligible = landing >= circularConfig.minRadius
+            if activeTouchCount == 1 && !circularEligible && onStationaryHoldChanged != nil {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self,
+                          self.lastTouchCount == 1,
+                          self.lastTouchPosition != nil,
+                          !self.stationaryHoldCancelled else { return }
+                    self.stationaryHoldWork = nil
+                    self.stationaryHoldActive = true
+                    self.stationaryHoldDidFire = true
+                    self.onStationaryHoldChanged?(true)
+                }
+                stationaryHoldWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + stationaryHoldDelay, execute: work)
+            } else if activeTouchCount == 1 && circularEligible
+                        && gestureSettings.ringAppSwitch.enabled {
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self,
+                          self.lastTouchCount == 1,
+                          self.lastTouchPosition != nil,
+                          !self.circularActive else { return }
+                    self.ringAppDwellWork = nil
+                    self.ringAppModeActive = true
+                    self.ringAppModeDidFire = true
+                    self.circularDetector.reset()
+                    self.rotationTotal = 0
+                    self.scrollEmitted = 0
+                    self.scrollRemainder = 0
+                    self.onRingAppModeChanged?(true)
+                }
+                ringAppDwellWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + ringAppDwellDelay, execute: work)
+            }
             shakeLastSign = 0
             circularDetector.reset()
             cursorController.resetMoveAccumulator()
@@ -511,12 +592,53 @@ class TouchHandler {
         let deltaX = currentPos.x - (lastTouchPosition?.x ?? currentPos.x)
         let deltaY = currentPos.y - (lastTouchPosition?.y ?? currentPos.y)
 
-        // Process based on finger count: 1 finger = cursor, 2 fingers = scroll
+        if activeTouchCount >= 2 && lastTouchCount < 2 {
+            finishStationaryHold()
+            finishRingAppMode()
+            twoFingerTravel = 0
+            twoFingerStartPosition = currentPos
+            twoFingerLastPosition = currentPos
+            twoFingerStartTime = mach_absolute_time()
+            circularActive = false
+            didScroll = false
+            lastTouchPosition = currentPos
+            lastTouchCount = activeTouchCount
+            return
+        }
+
+        // One finger controls the pointer/ring. Two fingers are reserved for tap/swipe gestures;
+        // the remote is too small for Apple-style two-finger scrolling and swiping to coexist.
         if activeTouchCount == 1 && lastTouchCount == 1 {
+            let movementFromStart = hypot(
+                currentPos.x - touchStartPosition.x,
+                currentPos.y - touchStartPosition.y)
+            if movementFromStart > stationaryHoldMoveLimit {
+                finishStationaryHold()
+                stationaryHoldCancelled = true
+            }
+            if stationaryHoldActive {
+                lastContact = contactSize
+                lastTouchPosition = currentPos
+                lastTouchCount = activeTouchCount
+                return
+            }
             // Circular scroll (outer ring) preempts the cursor once rotation passes threshold.
             if circularConfig.enabled && circularEligible {
+                let ringMovement = hypot(
+                    currentPos.x - touchStartPosition.x,
+                    currentPos.y - touchStartPosition.y)
+                if !ringAppModeActive && ringMovement > ringAppMoveLimit {
+                    ringAppDwellWork?.cancel()
+                    ringAppDwellWork = nil
+                }
                 let radians = circularDetector.feed(x: Double(currentPos.x), y: Double(currentPos.y))
-                if radians != 0 { circularActive = true; didScroll = true }
+                if radians != 0 {
+                    circularActive = true
+                    didScroll = true
+                    if activeCircularScrollAxis == nil {
+                        activeCircularScrollAxis = ringAppModeActive ? .horizontal : .vertical
+                    }
+                }
                 if circularActive {
                     // Velocity-based gain, the same idea as the cursor's pointer acceleration:
                     // circle slowly and the wheel stays slow and precise, circle fast and it covers
@@ -542,6 +664,14 @@ class TouchHandler {
                     let step = (target - scrollEmitted) * circularConfig.scrollEase
                     scrollEmitted += step
                     emitCircularScroll(pixels: step)
+                    lastTouchPosition = currentPos
+                    lastTouchCount = activeTouchCount
+                    return
+                }
+                if ringAppModeActive {
+                    // Once the native app switcher is open, all remaining movement belongs to the
+                    // ring selector. Never let sub-threshold rotation leak into pointer movement.
+                    lastContact = contactSize
                     lastTouchPosition = currentPos
                     lastTouchCount = activeTouchCount
                     return
@@ -595,9 +725,8 @@ class TouchHandler {
             moveCursor(deltaX: deltaX, deltaY: deltaY)
             lastTouchPosition = currentPos
         } else if activeTouchCount == 2 && lastTouchCount == 2 {
-            // Two fingers: always scroll regardless of mode
-            performScroll(deltaX: deltaX, deltaY: deltaY)
-            if hypot(deltaX, deltaY) > 0.004 { didScroll = true }
+            twoFingerTravel += hypot(deltaX, deltaY)
+            twoFingerLastPosition = currentPos
             lastTouchPosition = currentPos
         } else {
             lastTouchPosition = currentPos
@@ -617,15 +746,18 @@ class TouchHandler {
 
     private func handleTouchEnd() {
         guard lastTouchPosition != nil else { return }
+        if finishStationaryHold() { return }
 
         // Hard rule: if this touch scrolled (circular ring or two-finger), it is ONLY a scroll —
         // never also a swipe or tap. Scroll and swipe are mutually exclusive within one touch.
         if didScroll {
             endCircularScrollGestureIfNeeded()
+            finishRingAppMode()
             didScroll = false
             circularActive = false
             return
         }
+        if finishRingAppMode() { return }
 
         // Don't trigger tap if physical click button is active
         if cursorController.isClickActive {
@@ -639,17 +771,23 @@ class TouchHandler {
         // Two fingers that did NOT scroll → a quick still two-finger tap (right-click by default).
         // A two-finger drag scrolled and was already handled by the didScroll lock above.
         if sessionMaxFingers >= 2 {
-            if duration < tapMaxDuration, movement < tapMaxDistance {
+            let twoDuration = twoFingerStartTime == 0
+                ? duration
+                : Self.machDeltaToSeconds(from: twoFingerStartTime)
+            let start = twoFingerStartPosition ?? touchStartPosition
+            let end = twoFingerLastPosition ?? lastTouchPosition ?? start
+            let twoDX = end.x - start.x
+            let twoDY = end.y - start.y
+            let twoMovement = hypot(twoDX, twoDY)
+
+            if twoDuration < gestureSettings.twoFingerSwipeMaxDuration,
+               twoMovement > gestureSettings.twoFingerSwipeMinDistance,
+               let direction = swipeDirection(dx: twoDX, dy: twoDY) {
+                DispatchQueue.main.async { [weak self] in self?.onSwipe?(direction) }
+            } else if twoDuration < gestureSettings.twoFingerTapMaxDuration,
+                      twoMovement < gestureSettings.twoFingerTapMaxDistance {
                 DispatchQueue.main.async { [weak self] in self?.onTwoFingerTap?() }
             }
-            return
-        }
-
-        // One-finger swipe (flick). Distance threshold is well above tapMaxDistance, so a swipe
-        // can never also register as a tap.
-        if duration < swipeMaxDuration, movement > swipeMinDistance,
-           let direction = swipeDirection(dx: dx, dy: dy) {
-            DispatchQueue.main.async { [weak self] in self?.onSwipe?(direction) }
             return
         }
 
@@ -659,6 +797,35 @@ class TouchHandler {
                 self.cursorController.performClick()
             }
         }
+
+    }
+
+    /// Cancel a pending dwell and release an active virtual PTT. Returns whether this contact had
+    /// fired, so touch-up does not also become a mouse click.
+    @discardableResult
+    private func finishStationaryHold() -> Bool {
+        let fired = stationaryHoldDidFire
+        stationaryHoldWork?.cancel()
+        stationaryHoldWork = nil
+        if stationaryHoldActive {
+            stationaryHoldActive = false
+            onStationaryHoldChanged?(false)
+        }
+        stationaryHoldDidFire = false
+        return fired
+    }
+
+    @discardableResult
+    private func finishRingAppMode() -> Bool {
+        let fired = ringAppModeDidFire
+        ringAppDwellWork?.cancel()
+        ringAppDwellWork = nil
+        if ringAppModeActive {
+            ringAppModeActive = false
+            onRingAppModeChanged?(false)
+        }
+        ringAppModeDidFire = false
+        return fired
     }
     
     /// smoothstep(v, lo, hi): 0 below lo, 1 above hi, smooth (ease-in/out) in between.
@@ -740,16 +907,20 @@ class TouchHandler {
                 self?.cursorController.scroll(deltaX: 0, deltaY: delta)
             }
         case .horizontal:
-            let phase: ContinuousScrollPhase = circularScrollPhaseStarted ? .changed : .began
             if !circularScrollPhaseStarted {
                 circularScrollPhaseStarted = true
                 activeCircularScrollAxis = .horizontal
+                layer1AppRemainder = 0
             }
-            DispatchQueue.main.async { [weak self] in
-                // Core Graphics' fluid horizontal axis has the opposite visual direction from the
-                // established Layer 0 wheel path. Flip only the final X-axis projection; the
-                // shared acceleration/easing value (`delta`) itself remains unchanged.
-                self?.cursorController.scrollContinuousHorizontal(deltaX: -delta, phase: phase)
+            // A clockwise HID wheel delta is negative (scroll down), while the app switcher's
+            // positive direction means next/right. Convert only at this output boundary.
+            layer1AppRemainder += Double(-delta)
+            while abs(layer1AppRemainder) >= layer1AppStepPixels {
+                let direction = layer1AppRemainder > 0 ? 1 : -1
+                layer1AppRemainder -= Double(direction) * layer1AppStepPixels
+                DispatchQueue.main.async { [weak self] in
+                    self?.onLayerCircularStep?(direction)
+                }
             }
         }
     }
@@ -758,8 +929,10 @@ class TouchHandler {
         guard circularScrollPhaseStarted else { return }
         circularScrollPhaseStarted = false
         activeCircularScrollAxis = nil
+        layer1AppRemainder = 0
         DispatchQueue.main.async { [weak self] in
-            self?.cursorController.scrollContinuousHorizontal(deltaX: 0, phase: .ended)
+            self?.onLayerCircularEnd?()
+            self?.finishRingAppMode()
         }
     }
 
