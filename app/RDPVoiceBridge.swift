@@ -376,6 +376,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
                 correctionEngine.reject(ruleID: correction.ruleID)
             }
         } else if let editingBaseline, finalText != editingBaseline {
+            HotwordStore.shared.learnVariants(original: editingBaseline, edited: finalText)
             correctionEngine.learn(original: editingBaseline, edited: finalText)
         }
         saveCorrectionMemory()

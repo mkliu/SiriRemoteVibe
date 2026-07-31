@@ -51,6 +51,31 @@ final class HotwordStore: ObservableObject {
         mappings.removeAll { $0.id == id }
     }
 
+    func learnVariants(original: String, edited: String) {
+        let canonicalHotwords = Set(
+            mappings.map(\.replacement).filter { !$0.isEmpty }
+        )
+        guard !canonicalHotwords.isEmpty else { return }
+
+        let spans = SpanExtractor().extract(original: original, edited: edited)
+        for span in spans
+        where !span.wrong.isEmpty && canonicalHotwords.contains(span.corrected) {
+            guard !mappings.contains(where: {
+                $0.recognized == span.wrong && $0.replacement == span.corrected
+            }) else { continue }
+
+            if let blankIndex = mappings.firstIndex(where: {
+                $0.recognized.isEmpty && $0.replacement == span.corrected
+            }) {
+                mappings[blankIndex].recognized = span.wrong
+            } else {
+                mappings.append(
+                    HotwordMapping(recognized: span.wrong, replacement: span.corrected)
+                )
+            }
+        }
+    }
+
     func apply(to text: String) -> String {
         let active = mappings
             .filter {
