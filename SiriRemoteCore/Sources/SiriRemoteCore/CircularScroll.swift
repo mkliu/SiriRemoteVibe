@@ -67,7 +67,7 @@ public struct CircularScrollConfig: Equatable {
 
     public static let `default` = CircularScrollConfig(
         enabled: true, minRadius: 0.35, startThreshold: 0.35, pixelsPerRadian: 75,
-        scrollEase: 0.3, invert: false)
+        scrollEase: 0.3, invert: true)
 }
 
 extension CircularScrollConfig: Decodable {

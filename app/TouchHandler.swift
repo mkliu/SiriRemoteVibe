@@ -912,7 +912,9 @@ class TouchHandler {
                 activeCircularScrollAxis = .horizontal
                 layer1AppRemainder = 0
             }
-            layer1AppRemainder += Double(-delta)
+            // Use the same signed stream as vertical scrolling: clockwise is positive after the
+            // configured inversion, so it means down on a page and next/right in the app switcher.
+            layer1AppRemainder += Double(delta)
             while abs(layer1AppRemainder) >= layer1AppStepPixels {
                 let direction = layer1AppRemainder > 0 ? 1 : -1
                 layer1AppRemainder -= Double(direction) * layer1AppStepPixels
