@@ -122,18 +122,26 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.delegate = self
 
-        let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        let container = NSView(frame: NSRect(origin: .zero, size: size))
+        container.wantsLayer = true
+        container.layer?.cornerRadius = 18
+        container.layer?.cornerCurve = .continuous
+        container.layer?.borderWidth = 0.7
+        container.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
+        container.layer?.masksToBounds = true
+
+        let background = NSVisualEffectView(frame: container.bounds)
         background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
+        background.alphaValue = 0.78
         background.wantsLayer = true
         background.layer?.cornerRadius = 18
         background.layer?.cornerCurve = .continuous
-        background.layer?.borderWidth = 0.7
-        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
         background.layer?.masksToBounds = true
+        container.addSubview(background)
 
-        let glassTint = NSView(frame: background.bounds)
+        let glassTint = NSView(frame: container.bounds)
         glassTint.wantsLayer = true
         let sheen = CAGradientLayer()
         sheen.frame = glassTint.bounds
@@ -146,7 +154,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         sheen.startPoint = CGPoint(x: 0.15, y: 1)
         sheen.endPoint = CGPoint(x: 0.85, y: 0)
         glassTint.layer?.addSublayer(sheen)
-        background.addSubview(glassTint)
+        container.addSubview(glassTint)
 
         let icon = NSImageView(frame: NSRect(x: 28, y: 116, width: 32, height: 32))
         icon.image = NSImage(
@@ -155,21 +163,21 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         )?.withSymbolConfiguration(.init(pointSize: 22, weight: .semibold))
         icon.contentTintColor = .controlAccentColor
         icon.imageScaling = .scaleProportionallyUpOrDown
-        background.addSubview(icon)
+        container.addSubview(icon)
 
         let heading = NSTextField(labelWithString: title)
         heading.frame = NSRect(x: 72, y: 132, width: 396, height: 22)
         heading.font = .systemFont(ofSize: 17, weight: .semibold)
         heading.textColor = .labelColor
         heading.lineBreakMode = .byTruncatingTail
-        background.addSubview(heading)
+        container.addSubview(heading)
 
         let hint = NSTextField(labelWithString: "Speak now, then release Fn to paste automatically")
         hint.frame = NSRect(x: 72, y: 111, width: 396, height: 18)
         hint.font = .systemFont(ofSize: 12.5, weight: .regular)
         hint.textColor = .secondaryLabelColor
         hint.lineBreakMode = .byTruncatingTail
-        background.addSubview(hint)
+        container.addSubview(hint)
 
         let scroll = NSScrollView(frame: NSRect(x: 24, y: 20, width: 452, height: 78))
         scroll.hasVerticalScroller = true
@@ -194,8 +202,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         textView.insertionPointColor = .controlAccentColor
         textView.textContainerInset = NSSize(width: 10, height: 9)
         scroll.documentView = textView
-        background.addSubview(scroll)
-        panel.contentView = background
+        container.addSubview(scroll)
+        panel.contentView = container
 
         let pointer = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(pointer) })
@@ -203,7 +211,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(
                 x: frame.midX - size.width / 2,
-                y: frame.midY - size.height / 2
+                y: frame.maxY - size.height - 48
             ))
         } else {
             panel.center()
