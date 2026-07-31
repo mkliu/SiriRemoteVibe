@@ -123,13 +123,30 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         panel.delegate = self
 
         let background = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        background.material = .popover
+        background.material = .hudWindow
         background.blendingMode = .behindWindow
         background.state = .active
         background.wantsLayer = true
         background.layer?.cornerRadius = 18
         background.layer?.cornerCurve = .continuous
+        background.layer?.borderWidth = 0.7
+        background.layer?.borderColor = NSColor.white.withAlphaComponent(0.24).cgColor
         background.layer?.masksToBounds = true
+
+        let glassTint = NSView(frame: background.bounds)
+        glassTint.wantsLayer = true
+        let sheen = CAGradientLayer()
+        sheen.frame = glassTint.bounds
+        sheen.colors = [
+            NSColor.white.withAlphaComponent(0.16).cgColor,
+            NSColor.controlAccentColor.withAlphaComponent(0.035).cgColor,
+            NSColor.black.withAlphaComponent(0.06).cgColor
+        ]
+        sheen.locations = [0, 0.48, 1]
+        sheen.startPoint = CGPoint(x: 0.15, y: 1)
+        sheen.endPoint = CGPoint(x: 0.85, y: 0)
+        glassTint.layer?.addSublayer(sheen)
+        background.addSubview(glassTint)
 
         let icon = NSImageView(frame: NSRect(x: 28, y: 116, width: 32, height: 32))
         icon.image = NSImage(
@@ -160,12 +177,12 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
         scroll.wantsLayer = true
-        scroll.layer?.backgroundColor = NSColor.textBackgroundColor
-            .withAlphaComponent(0.72).cgColor
+        scroll.layer?.backgroundColor = NSColor.windowBackgroundColor
+            .withAlphaComponent(0.28).cgColor
         scroll.layer?.cornerRadius = 11
         scroll.layer?.cornerCurve = .continuous
         scroll.layer?.borderWidth = 0.5
-        scroll.layer?.borderColor = NSColor.separatorColor.withAlphaComponent(0.55).cgColor
+        scroll.layer?.borderColor = NSColor.white.withAlphaComponent(0.22).cgColor
         scroll.layer?.masksToBounds = true
 
         let textView = NSTextView(frame: scroll.bounds)
@@ -186,7 +203,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(
                 x: frame.midX - size.width / 2,
-                y: frame.maxY - size.height - 48
+                y: frame.midY - size.height / 2
             ))
         } else {
             panel.center()
