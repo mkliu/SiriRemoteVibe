@@ -194,7 +194,12 @@ final class RDPVoiceBridge {
                 self?.onFinished?()
                 return
             }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            let routingDelay: TimeInterval
+            switch target {
+            case .windows: routingDelay = 0.12
+            case .iPad: routingDelay = 0.8
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + routingDelay) {
                 guard NSWorkspace.shared.frontmostApplication?.processIdentifier
                         == app.processIdentifier else {
                     NSLog("[siriRemote] RDP voice delivery cancelled: target is not frontmost")
@@ -205,7 +210,9 @@ final class RDPVoiceBridge {
                 case .windows:
                     Keys.synthesize("ctrl+v", route: .local)
                 case .iPad:
-                    guard let combo = KeyMap.parse("cmd+v"),
+                    // The iPad target is itself a Windows Remote session. Command maps to the
+                    // Windows key there (opening Start), while Windows paste remains Control+V.
+                    guard let combo = KeyMap.parse("ctrl+v"),
                           VirtualHIDInput.shared.synthesize(combo)
                     else {
                         NSLog("[siriRemote] iPad voice delivery cancelled: VirtualHID unavailable")
