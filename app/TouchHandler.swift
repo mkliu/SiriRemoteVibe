@@ -16,6 +16,13 @@ enum SwipeDirection: String, CaseIterable {
     case up, down, left, right
 }
 
+enum TwoFingerGestureHint {
+    case modeActivated
+    case modeDeactivated
+    case direction(SwipeDirection)
+    case notRecognized
+}
+
 /// Output axis for the iPod-style outer-ring gesture.
 enum CircularScrollAxis {
     case vertical
@@ -157,10 +164,12 @@ class TouchHandler {
             layer1AppStepPixels = max(1, ring.stepDistance)
         }
     }
-    private var twoFingerTravel: CGFloat = 0
-    private var twoFingerStartPosition: CGPoint?
-    private var twoFingerLastPosition: CGPoint?
+    private var twoFingerStartPositions: [Int32: CGPoint] = [:]
+    private var twoFingerLastPositions: [Int32: CGPoint] = [:]
     private var twoFingerStartTime: UInt64 = 0
+    private var twoFingerGestureCompleted = false
+    private var twoFingerDropoutWork: DispatchWorkItem?
+    private var twoFingerSwipeModeActive = false
     private let stationaryHoldDelay: TimeInterval = 0.5
     private let stationaryHoldMoveLimit: CGFloat = 0.045
     private var stationaryHoldWork: DispatchWorkItem?
@@ -177,12 +186,13 @@ class TouchHandler {
     var swipeMinDistance: CGFloat = 0.18
     var swipeMaxDuration: Double = 0.55
     var swipeAxisRatio: CGFloat = 1.35
+    private let swipeModeMinDistance: CGFloat = 0.10
     private var hadMultipleFingersInSession = false
 
     /// Fired on touch-up when a single-finger flick is detected. Dispatched on main.
     var onSwipe: ((SwipeDirection) -> Void)?
-    /// Fired on touch-up for a still two-finger tap (a two-finger drag scrolls instead).
-    var onTwoFingerTap: (() -> Void)?
+    /// Visual feedback for entering swipe mode and for its final classification.
+    var onTwoFingerGestureHint: ((TwoFingerGestureHint) -> Void)?
     /// Layer 1 outer-ring rotation becomes discrete app-switcher steps instead of horizontal scroll.
     var onLayerCircularStep: ((Int) -> Void)?
     var onLayerCircularEnd: (() -> Void)?
@@ -485,6 +495,7 @@ class TouchHandler {
         var avgY: Float = 0
         var activeTouchCount = 0
         var contactSize: Float = 0   // total contact "quality"/pressure — grows when you press to click
+        var activeTouchPositions: [Int32: CGPoint] = [:]
 
         for i in 0..<count {
             let touch = touchPtr[i]
@@ -495,6 +506,9 @@ class TouchHandler {
                 avgY += touch.normalizedVector.position.y
                 contactSize += touch.zTotal
                 activeTouchCount += 1
+                activeTouchPositions[touch.fingerID] = CGPoint(
+                    x: CGFloat(touch.normalizedVector.position.x),
+                    y: CGFloat(touch.normalizedVector.position.y))
             }
         }
         
@@ -520,10 +534,12 @@ class TouchHandler {
             hadMultipleFingersInSession = false
             circularActive = false
             didScroll = false
-            twoFingerTravel = 0
-            twoFingerStartPosition = nil
-            twoFingerLastPosition = nil
+            twoFingerStartPositions.removeAll(keepingCapacity: true)
+            twoFingerLastPositions.removeAll(keepingCapacity: true)
             twoFingerStartTime = 0
+            twoFingerGestureCompleted = false
+            twoFingerDropoutWork?.cancel()
+            twoFingerDropoutWork = nil
             stationaryHoldWork?.cancel()
             stationaryHoldWork = nil
             stationaryHoldActive = false
@@ -544,7 +560,8 @@ class TouchHandler {
             // the ring, so "landed on the ring" and "is on the ring" cannot disagree.
             let landing = hypot(Double(currentPos.x) - 0.5, Double(currentPos.y) - 0.5)
             circularEligible = landing >= circularConfig.minRadius
-            if activeTouchCount == 1 && !circularEligible && onStationaryHoldChanged != nil {
+            if activeTouchCount == 1 && !twoFingerSwipeModeActive
+                && !circularEligible && onStationaryHoldChanged != nil {
                 let work = DispatchWorkItem { [weak self] in
                     guard let self,
                           self.lastTouchCount == 1,
@@ -557,7 +574,7 @@ class TouchHandler {
                 }
                 stationaryHoldWork = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + stationaryHoldDelay, execute: work)
-            } else if activeTouchCount == 1 && circularEligible
+            } else if activeTouchCount == 1 && !twoFingerSwipeModeActive && circularEligible
                         && gestureSettings.ringAppSwitch.enabled {
                 let work = DispatchWorkItem { [weak self] in
                     guard let self,
@@ -585,6 +602,9 @@ class TouchHandler {
             touchStartPosition = currentPos
             lastTouchPosition = currentPos
             lastTouchCount = activeTouchCount
+            if activeTouchCount >= 2 {
+                beginTwoFingerGesture(at: activeTouchPositions)
+            }
             return
         }
         
@@ -595,10 +615,16 @@ class TouchHandler {
         if activeTouchCount >= 2 && lastTouchCount < 2 {
             finishStationaryHold()
             finishRingAppMode()
-            twoFingerTravel = 0
-            twoFingerStartPosition = currentPos
-            twoFingerLastPosition = currentPos
-            twoFingerStartTime = mach_absolute_time()
+            if twoFingerStartPositions.isEmpty {
+                beginTwoFingerGesture(at: activeTouchPositions)
+            } else {
+                twoFingerDropoutWork?.cancel()
+                twoFingerDropoutWork = nil
+                for (fingerID, position) in activeTouchPositions
+                    where twoFingerStartPositions[fingerID] != nil {
+                    twoFingerLastPositions[fingerID] = position
+                }
+            }
             circularActive = false
             didScroll = false
             lastTouchPosition = currentPos
@@ -606,9 +632,35 @@ class TouchHandler {
             return
         }
 
-        // One finger controls the pointer/ring. Two fingers are reserved for tap/swipe gestures;
-        // the remote is too small for Apple-style two-finger scrolling and swiping to coexist.
+        if activeTouchCount == 1 && lastTouchCount >= 2 {
+            if let position = activeTouchPositions.first,
+               twoFingerStartPositions[position.key] != nil {
+                twoFingerLastPositions[position.key] = position.value
+            }
+            twoFingerDropoutWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.completeTwoFingerGesture()
+            }
+            twoFingerDropoutWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+            lastTouchPosition = currentPos
+            lastTouchCount = activeTouchCount
+            return
+        }
+
+        // One finger normally controls the pointer/ring. In swipe mode it is reserved for the
+        // direction gesture, while a two-finger tap toggles that mode.
         if activeTouchCount == 1 && lastTouchCount == 1 {
+            if twoFingerGestureCompleted {
+                lastTouchPosition = currentPos
+                lastTouchCount = activeTouchCount
+                return
+            }
+            if twoFingerSwipeModeActive {
+                lastTouchPosition = currentPos
+                lastTouchCount = activeTouchCount
+                return
+            }
             let movementFromStart = hypot(
                 currentPos.x - touchStartPosition.x,
                 currentPos.y - touchStartPosition.y)
@@ -725,8 +777,10 @@ class TouchHandler {
             moveCursor(deltaX: deltaX, deltaY: deltaY)
             lastTouchPosition = currentPos
         } else if activeTouchCount == 2 && lastTouchCount == 2 {
-            twoFingerTravel += hypot(deltaX, deltaY)
-            twoFingerLastPosition = currentPos
+            for (fingerID, position) in activeTouchPositions
+                where twoFingerStartPositions[fingerID] != nil {
+                twoFingerLastPositions[fingerID] = position
+            }
             lastTouchPosition = currentPos
         } else {
             lastTouchPosition = currentPos
@@ -768,26 +822,25 @@ class TouchHandler {
         let dy = (lastTouchPosition?.y ?? 0) - touchStartPosition.y
         let movement = hypot(dx, dy)
 
-        // Two fingers that did NOT scroll → a quick still two-finger tap (right-click by default).
-        // A two-finger drag scrolled and was already handled by the didScroll lock above.
-        if sessionMaxFingers >= 2 {
-            let twoDuration = twoFingerStartTime == 0
-                ? duration
-                : Self.machDeltaToSeconds(from: twoFingerStartTime)
-            let start = twoFingerStartPosition ?? touchStartPosition
-            let end = twoFingerLastPosition ?? lastTouchPosition ?? start
-            let twoDX = end.x - start.x
-            let twoDY = end.y - start.y
-            let twoMovement = hypot(twoDX, twoDY)
-
-            if twoDuration < gestureSettings.twoFingerSwipeMaxDuration,
-               twoMovement > gestureSettings.twoFingerSwipeMinDistance,
-               let direction = swipeDirection(dx: twoDX, dy: twoDY) {
-                DispatchQueue.main.async { [weak self] in self?.onSwipe?(direction) }
-            } else if twoDuration < gestureSettings.twoFingerTapMaxDuration,
-                      twoMovement < gestureSettings.twoFingerTapMaxDistance {
-                DispatchQueue.main.async { [weak self] in self?.onTwoFingerTap?() }
+        if twoFingerSwipeModeActive && sessionMaxFingers == 1 {
+            let minDistance = min(swipeMinDistance, swipeModeMinDistance)
+            if movement > minDistance, let direction = swipeDirection(dx: dx, dy: dy) {
+                twoFingerSwipeModeActive = false
+                DispatchQueue.main.async { [weak self] in
+                    self?.onTwoFingerGestureHint?(.direction(direction))
+                    self?.onSwipe?(direction)
+                }
+            } else {
+                DispatchQueue.main.async { [weak self] in
+                    self?.onTwoFingerGestureHint?(.notRecognized)
+                }
             }
+            return
+        }
+
+        // A quick still two-finger tap toggles single-finger swipe mode.
+        if sessionMaxFingers >= 2 {
+            completeTwoFingerGesture(fallbackDuration: duration)
             return
         }
 
@@ -798,6 +851,49 @@ class TouchHandler {
             }
         }
 
+    }
+
+    private func beginTwoFingerGesture(at positions: [Int32: CGPoint]) {
+        twoFingerStartPositions = positions
+        twoFingerLastPositions = positions
+        twoFingerStartTime = mach_absolute_time()
+        twoFingerGestureCompleted = false
+    }
+
+    private func dominantTwoFingerMovement() -> (dx: CGFloat, dy: CGFloat) {
+        twoFingerStartPositions.compactMap { fingerID, start -> (dx: CGFloat, dy: CGFloat)? in
+            guard let end = twoFingerLastPositions[fingerID] else { return nil }
+            return (end.x - start.x, end.y - start.y)
+        }.max {
+            hypot($0.dx, $0.dy) < hypot($1.dx, $1.dy)
+        } ?? (0, 0)
+    }
+
+    private func completeTwoFingerGesture(fallbackDuration: Double? = nil) {
+        guard !twoFingerGestureCompleted else { return }
+        twoFingerGestureCompleted = true
+        twoFingerDropoutWork?.cancel()
+        twoFingerDropoutWork = nil
+        let duration = twoFingerStartTime == 0
+            ? (fallbackDuration ?? 0)
+            : Self.machDeltaToSeconds(from: twoFingerStartTime)
+        let movement = dominantTwoFingerMovement()
+        let distance = hypot(movement.dx, movement.dy)
+
+        if duration < gestureSettings.twoFingerTapMaxDuration,
+           distance < gestureSettings.twoFingerTapMaxDistance {
+            twoFingerSwipeModeActive.toggle()
+            let hint: TwoFingerGestureHint = twoFingerSwipeModeActive
+                ? .modeActivated
+                : .modeDeactivated
+            DispatchQueue.main.async { [weak self] in
+                self?.onTwoFingerGestureHint?(hint)
+            }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.onTwoFingerGestureHint?(.notRecognized)
+            }
+        }
     }
 
     /// Cancel a pending dwell and release an active virtual PTT. Returns whether this contact had
