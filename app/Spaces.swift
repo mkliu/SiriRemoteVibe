@@ -29,9 +29,15 @@
 //  looked like it did because the index it moved was also what was being checked.
 //
 
+import AppKit
 import Foundation
 
 enum Spaces {
+    private static let remoteDesktopBundleIDs: Set<String> = [
+        "com.microsoft.rdc.mac",
+        "com.microsoft.rdc.macos",
+    ]
+
     /// Switch one space left (-1) or right (+1). Key codes 123/124 are the arrow keys.
     static func switchSpace(_ direction: Int) {
         let keyCode = direction < 0 ? 123 : 124
@@ -44,7 +50,20 @@ enum Spaces {
                       + "System Settings > Privacy & Security > Automation.")
             }
         }
+        let runOnMain = {
+            let frontmostID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            guard frontmostID.map(remoteDesktopBundleIDs.contains) == true else {
+                run()
+                return
+            }
+
+            // Microsoft Remote Desktop captures Control+Arrow before macOS sees its Spaces
+            // shortcut. Briefly make this menu-bar app active so System Events targets the local
+            // session; switching Spaces then naturally activates the destination Space's app.
+            NSApp.activate(ignoringOtherApps: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: run)
+        }
         // NSAppleScript is not thread-safe and expects a runloop; actions can arrive off-main.
-        if Thread.isMainThread { run() } else { DispatchQueue.main.async(execute: run) }
+        if Thread.isMainThread { runOnMain() } else { DispatchQueue.main.async(execute: runOnMain) }
     }
 }
