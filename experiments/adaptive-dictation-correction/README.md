@@ -45,10 +45,8 @@ swift test
 ## Floating-panel integration
 
 The SiriRemoteVibe voice panel captures the settled recognizer text when the Fn button is released,
-applies confirmed corrections, and leaves the panel open for review. Press Return or the send button
-to paste, or Escape to cancel. Edits made before sending are learned automatically; reverting an
-automatic correction rejects that rule. Memory remains local at
-`~/.siri-remote-forge/adaptive-corrections.json`.
+applies explicit hotwords and confirmed corrections, then pastes automatically. Memory remains
+local at `~/.siri-remote-forge/adaptive-corrections.json`.
 
 ## POC limitations
 

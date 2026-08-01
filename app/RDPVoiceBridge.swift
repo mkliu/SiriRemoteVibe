@@ -367,20 +367,15 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private func prepareForEditing(_ text: String) {
         guard let textView else { return }
         releasedAt = nil
-        recognizedText = text
         let mappedText = HotwordStore.shared.apply(to: text)
         let result = correctionEngine.apply(to: mappedText)
-        editingBaseline = result.correctedText
-        appliedCorrections = result.applied
         if result.correctedText != text {
             textView.string = result.correctedText
-            textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
         }
-        isReadyToSubmit = true
-        sendButton?.isEnabled = true
-        statusLabel?.stringValue = "Return to send  ·  Esc to cancel"
-        rmDebug("🗣 voice bridge ready for review")
+        statusLabel?.stringValue = "Sending…"
         saveCorrectionMemory()
+        rmDebug("🗣 voice bridge corrected and submitted")
+        deliver(result.correctedText)
     }
 
     @objc private func submit() {

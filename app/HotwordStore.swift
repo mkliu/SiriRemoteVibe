@@ -83,8 +83,14 @@ final class HotwordStore: ObservableObject {
                     && !$0.recognized.isEmpty
                     && $0.recognized != $0.replacement
             }
-            .map { (source: Array($0.recognized), replacement: $0.replacement) }
-            .sorted { $0.source.count > $1.source.count }
+            .map {
+                (
+                    source: $0.recognized,
+                    characters: Array($0.recognized),
+                    replacement: $0.replacement
+                )
+            }
+            .sorted { $0.characters.count > $1.characters.count }
         guard !active.isEmpty else { return text }
 
         let input = Array(text)
@@ -92,11 +98,16 @@ final class HotwordStore: ObservableObject {
         var index = 0
         while index < input.count {
             if let match = active.first(where: { mapping in
-                let end = index + mapping.source.count
-                return end <= input.count && Array(input[index..<end]) == mapping.source
+                let end = index + mapping.characters.count
+                guard end <= input.count else { return false }
+                return String(input[index..<end]).compare(
+                    mapping.source,
+                    options: [.caseInsensitive],
+                    locale: Locale(identifier: "en_US_POSIX")
+                ) == .orderedSame
             }) {
                 output += match.replacement
-                index += match.source.count
+                index += match.characters.count
             } else {
                 output.append(input[index])
                 index += 1

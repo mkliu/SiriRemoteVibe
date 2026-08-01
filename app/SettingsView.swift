@@ -350,7 +350,7 @@ struct SettingsView: View {
         } header: {
             Text("Buttons")
         } footer: {
-            Text("Voice input bridge captures local WeType or Doubao voice text for review, learns your edits, then pastes into Mac, Windows, or iPad apps. Press Return to send or Escape to cancel.")
+            Text("Voice input bridge captures local WeType or Doubao voice text, applies local hotword replacements, then automatically pastes into Mac, Windows, or iPad apps when you release Fn.")
         }
     }
 
