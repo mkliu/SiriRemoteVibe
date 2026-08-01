@@ -22,6 +22,7 @@ private final class VoiceInputTextView: NSTextView {
 
 final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     var onFinished: (() -> Void)?
+    var correctionPreviewDelay: TimeInterval = 0.2
 
     private var panel: NSPanel?
     private var textView: NSTextView?
@@ -390,7 +391,10 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
             self.deliver(result.correctedText)
         }
         autoSubmitWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + max(0, correctionPreviewDelay),
+            execute: work
+        )
     }
 
     @objc private func submit() {

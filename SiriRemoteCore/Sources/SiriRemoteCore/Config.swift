@@ -50,6 +50,7 @@ public struct Config: Equatable {
         /// stack. Off by default: it changes which app receives input.
         public var focusFollowsCursor: Bool
         public var rdpVoiceBridgeEnabled: Bool
+        public var voiceCorrectionPreviewDelay: Double
         public var universalControlInputEnabled: Bool
         public var gestures: GestureSettings
         public var smartBack: SmartBackSettings
@@ -234,7 +235,8 @@ extension Config.Settings: Decodable {
         case doubleTapWindow
         case spacesModeWindow
         case findCursorEnabled
-        case focusFollowsCursor, rdpVoiceBridgeEnabled, universalControlInputEnabled
+        case focusFollowsCursor, rdpVoiceBridgeEnabled, voiceCorrectionPreviewDelay
+        case universalControlInputEnabled
         case gestures, smartBack, selectHold, appSwitchProfiles, layerActivation
     }
     public init(from decoder: Decoder) throws {
@@ -265,6 +267,8 @@ extension Config.Settings: Decodable {
         focusFollowsCursor = try c.decodeIfPresent(Bool.self, forKey: .focusFollowsCursor) ?? false
         rdpVoiceBridgeEnabled = try c.decodeIfPresent(
             Bool.self, forKey: .rdpVoiceBridgeEnabled) ?? false
+        voiceCorrectionPreviewDelay = try c.decodeIfPresent(
+            Double.self, forKey: .voiceCorrectionPreviewDelay) ?? 0.2
         universalControlInputEnabled = try c.decodeIfPresent(
             Bool.self, forKey: .universalControlInputEnabled) ?? false
         gestures = try c.decodeIfPresent(GestureSettings.self, forKey: .gestures) ?? .default
@@ -352,6 +356,7 @@ extension Config.Settings: Encodable {
         try c.encode(findCursorEnabled, forKey: .findCursorEnabled)
         try c.encode(focusFollowsCursor, forKey: .focusFollowsCursor)
         try c.encode(rdpVoiceBridgeEnabled, forKey: .rdpVoiceBridgeEnabled)
+        try c.encode(voiceCorrectionPreviewDelay, forKey: .voiceCorrectionPreviewDelay)
         try c.encode(universalControlInputEnabled, forKey: .universalControlInputEnabled)
         try c.encode(gestures, forKey: .gestures)
         try c.encode(smartBack, forKey: .smartBack)

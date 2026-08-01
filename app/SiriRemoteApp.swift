@@ -461,6 +461,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         applyTune(model.tune)   // touchHandler + remoteInputHandler now exist — push the tuning
         applyBehaviorSettings(config.settings)
         let voiceBridge = RDPVoiceBridge()
+        voiceBridge.correctionPreviewDelay = model.tune.voiceCorrectionPreviewDelay
         rdpVoiceBridge = voiceBridge
         voiceBridge.onFinished = { [weak self] in
             guard let self else { return }
@@ -597,6 +598,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         findCursorEnabled = t.findCursorEnabled
         focusFollower?.enabled = t.focusFollowsCursor
         rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
+        rdpVoiceBridge?.correctionPreviewDelay = t.voiceCorrectionPreviewDelay
     }
 
     private func applyBehaviorSettings(_ settings: Config.Settings) {
@@ -671,6 +673,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             s.findCursorEnabled = t.findCursorEnabled
             s.focusFollowsCursor = t.focusFollowsCursor
             s.rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
+            s.voiceCorrectionPreviewDelay = t.voiceCorrectionPreviewDelay
             s.circularScroll = t.circularConfig
         }
         // No change (e.g. this fire came from a hot-reload re-seed) → don't churn the file.

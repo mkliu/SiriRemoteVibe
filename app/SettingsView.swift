@@ -347,6 +347,12 @@ struct SettingsView: View {
             Toggle(isOn: $model.tune.rdpVoiceBridgeEnabled) {
                 rowLabel("Voice input bridge", "mic.and.signal.meter")
             }
+            if model.tune.rdpVoiceBridgeEnabled {
+                slider(icon: "timer", title: "Correction preview",
+                       value: $model.tune.voiceCorrectionPreviewDelay, range: 0.0...1.0,
+                       minIcon: "hare.fill", maxIcon: "tortoise.fill",
+                       display: { String(format: "%.1fs", $0) })
+            }
         } header: {
             Text("Buttons")
         } footer: {

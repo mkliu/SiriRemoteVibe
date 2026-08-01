@@ -104,17 +104,20 @@ final class ConfigLoaderTests: XCTestCase {
         XCTAssertEqual(defaults.settings.cursorSpeed, 0.6)
         XCTAssertEqual(defaults.settings.cursorDeadzone, 0.006)
         XCTAssertFalse(defaults.settings.rdpVoiceBridgeEnabled)
+        XCTAssertEqual(defaults.settings.voiceCorrectionPreviewDelay, 0.2)
         XCTAssertFalse(defaults.settings.universalControlInputEnabled)
 
         let overridden = try ConfigLoader.load("""
         { "settings": { "defaultMode": "g", "cursorSpeed": 0.35, "cursorDeadzone": 0.01,
                         "rdpVoiceBridgeEnabled": true,
+                        "voiceCorrectionPreviewDelay": 0.5,
                         "universalControlInputEnabled": true },
           "modes": { "g": {} } }
         """)
         XCTAssertEqual(overridden.settings.cursorSpeed, 0.35)
         XCTAssertEqual(overridden.settings.cursorDeadzone, 0.01)
         XCTAssertTrue(overridden.settings.rdpVoiceBridgeEnabled)
+        XCTAssertEqual(overridden.settings.voiceCorrectionPreviewDelay, 0.5)
         XCTAssertTrue(overridden.settings.universalControlInputEnabled)
     }
 
