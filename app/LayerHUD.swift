@@ -68,6 +68,34 @@ final class LayerHUD {
              tint: .secondaryLabelColor)
     }
 
+    func showSwipeModeActivated() {
+        show(symbol: "hand.raised.fill", title: "Swipe mode", subtitle: "Single-finger swipe",
+             tint: .controlAccentColor)
+    }
+
+    func showSwipeModeDeactivated() {
+        show(symbol: "hand.raised", title: "Swipe mode", subtitle: "Off",
+             tint: .secondaryLabelColor)
+    }
+
+    func showTwoFingerDirection(_ direction: SwipeDirection) {
+        let symbol: String
+        switch direction {
+        case .up: symbol = "arrow.up"
+        case .down: symbol = "arrow.down"
+        case .left: symbol = "arrow.left"
+        case .right: symbol = "arrow.right"
+        }
+        show(symbol: symbol, title: direction.rawValue.capitalized,
+             subtitle: "Recognized - mode off",
+             tint: .systemBlue)
+    }
+
+    func showTwoFingerNotRecognized() {
+        show(symbol: "questionmark", title: "Not recognized", subtitle: "Try again",
+             tint: .systemOrange)
+    }
+
     // MARK: - Show / hide
 
     private func show(symbol: String, title: String, subtitle: String, tint: NSColor) {

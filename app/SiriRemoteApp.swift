@@ -110,6 +110,22 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        // Headless visual QC for the universal voice panel and Mac target resolution.
+        if CommandLine.arguments.contains("--test-voice-panel") {
+            NSApp.setActivationPolicy(.accessory)
+            let bridge = RDPVoiceBridge()
+            rdpVoiceBridge = bridge
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                guard bridge.begin() else { exit(2) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { bridge.end() }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.0) {
+                bridge.cancel()
+                exit(0)
+            }
+            return
+        }
+
         // Headless visual QC: `--test-hold-hud` runs a hold from 0 through every stage so the
         // progress card can be screenshotted, then exits — without seizing the remote. Uses real
         // actions so the icon resolution (app icons vs SF Symbols) is exercised too.
@@ -198,6 +214,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             gattDiagnostics = diagnostic
             diagnostic.start()
             return
+        }
+
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        for app in NSRunningApplication.runningApplications(
+            withBundleIdentifier: Bundle.main.bundleIdentifier ?? ""
+        ) where app.processIdentifier != ownPID {
+            rmDebug("🧹 terminating duplicate SiriRemoteVibe pid=\(app.processIdentifier)")
+            _ = app.terminate()
         }
 
         // Bluetooth AVRCP play/pause signals bypass cghidEventTap and reach com.apple.rcd
@@ -306,13 +330,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
                 print("👆 \(key) (config)")
             }
         }
-        touch.onTwoFingerTap = { [weak self] in
-            // Config-driven only: unbound two-finger tap does nothing. Bind tap.two to use it.
-            self?.remoteInputHandler?.noteLayerUsedByOtherInput()
-            if self?.controller?.handle(InputEvent(key: "tap.two")) == true {
-                print("👐 tap.two (config)")
-            }
-        }
         touch.onLayerCircularStep = { [weak self] direction in
             guard let self else { return }
             let modifier = Self.appSwitchModifier(self.activeAppSwitchProfile.modifier)
@@ -346,6 +363,14 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         layerHUD = hud
         remoteInputHandler?.onLayerToggle = { on, name in
             on ? hud.showOn(name) : hud.showOff(name)
+        }
+        touch.onTwoFingerGestureHint = { hint in
+            switch hint {
+            case .modeActivated: hud.showSwipeModeActivated()
+            case .modeDeactivated: hud.showSwipeModeDeactivated()
+            case .direction(let direction): hud.showTwoFingerDirection(direction)
+            case .notRecognized: hud.showTwoFingerNotRecognized()
+            }
         }
         touch.onRingAppModeChanged = { [weak self] on in
             guard let self else { return }
@@ -436,6 +461,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         applyTune(model.tune)   // touchHandler + remoteInputHandler now exist — push the tuning
         applyBehaviorSettings(config.settings)
         let voiceBridge = RDPVoiceBridge()
+        voiceBridge.correctionPreviewDelay = model.tune.voiceCorrectionPreviewDelay
         rdpVoiceBridge = voiceBridge
         voiceBridge.onFinished = { [weak self] in
             guard let self else { return }
@@ -445,12 +471,25 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         remoteInputHandler?.onFunctionVoice = { [weak self, weak voiceBridge] pressed in
             guard let self, let voiceBridge else { return false }
             if pressed {
-                guard self.rdpVoiceBridgeEnabled else { return false }
+                guard self.rdpVoiceBridgeEnabled else {
+                    rmDebug("🗣 voice bridge bypassed: setting disabled")
+                    return false
+                }
+                if self.isRDPVoiceBridgeActive {
+                    if voiceBridge.submitIfReady() {
+                        rmDebug("🗣 voice bridge second press: submitting active panel")
+                    } else {
+                        rmDebug("🗣 voice bridge second press: cancelling active dictation")
+                        voiceBridge.cancel()
+                    }
+                    return true
+                }
                 self.focusFollowerWasEnabled = self.focusFollower?.enabled ?? false
                 self.focusFollower?.enabled = false
                 self.isRDPVoiceBridgeActive = true
                 let started = voiceBridge.begin()
                 if !started {
+                    rmDebug("🗣 voice bridge failed to start")
                     self.isRDPVoiceBridgeActive = false
                     self.focusFollower?.enabled = self.focusFollowerWasEnabled
                 }
@@ -559,6 +598,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         findCursorEnabled = t.findCursorEnabled
         focusFollower?.enabled = t.focusFollowsCursor
         rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
+        rdpVoiceBridge?.correctionPreviewDelay = t.voiceCorrectionPreviewDelay
     }
 
     private func applyBehaviorSettings(_ settings: Config.Settings) {
@@ -633,6 +673,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             s.findCursorEnabled = t.findCursorEnabled
             s.focusFollowsCursor = t.focusFollowsCursor
             s.rdpVoiceBridgeEnabled = t.rdpVoiceBridgeEnabled
+            s.voiceCorrectionPreviewDelay = t.voiceCorrectionPreviewDelay
             s.circularScroll = t.circularConfig
         }
         // No change (e.g. this fire came from a hot-reload re-seed) → don't churn the file.

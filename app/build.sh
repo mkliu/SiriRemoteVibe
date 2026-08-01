@@ -38,6 +38,8 @@ SWIFT_FILES=(
     "AccelCurveView.swift"
     "SettingsView.swift"
     "BehaviorSettingsView.swift"
+    "HotwordStore.swift"
+    "HotwordSettingsView.swift"
     "SettingsWindow.swift"
     "RemoteView.swift"
     "LayoutView.swift"
@@ -51,6 +53,11 @@ SWIFT_FILES=(
     "AppWatcher.swift"
     "ConfigStore.swift"
     "ConfigFileWatcher.swift"
+    # --- Adaptive dictation correction POC ---
+    "../experiments/adaptive-dictation-correction/Sources/AdaptiveCorrectionCore/Models.swift"
+    "../experiments/adaptive-dictation-correction/Sources/AdaptiveCorrectionCore/SpanExtractor.swift"
+    "../experiments/adaptive-dictation-correction/Sources/AdaptiveCorrectionCore/CorrectionEngine.swift"
+    "../experiments/adaptive-dictation-correction/Sources/AdaptiveCorrectionCore/CorrectionStore.swift"
     # --- SiriRemoteCore (pure engine, compiled into the binary) ---
     "../SiriRemoteCore/Sources/SiriRemoteCore/JSONC.swift"
     "../SiriRemoteCore/Sources/SiriRemoteCore/Action.swift"

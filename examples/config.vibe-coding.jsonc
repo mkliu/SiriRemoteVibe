@@ -1,7 +1,8 @@
 {
   "appProfiles": {
     "default": "global",
-    "com.microsoft.rdc.macos": "remoteWindows"
+    "com.microsoft.rdc.macos": "remoteWindows",
+    "teapot-client": "terminal"
   },
   "modes": {
     "L1": {
@@ -118,6 +119,16 @@
         "delay": 0.3,
         "interval": 0.045,
         "label": "Windows Backspace"
+      }
+    },
+    "terminal": {
+      "inherits": "global",
+      "button.menu": {
+        "action": "repeatKey",
+        "keys": "delete",
+        "delay": 0.3,
+        "interval": 0.045,
+        "label": "Backspace"
       }
     }
   },

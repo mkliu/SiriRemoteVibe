@@ -24,6 +24,7 @@ struct SettingsView: View {
     private enum Tab: String, CaseIterable {
         case tuning = "Tuning"
         case behavior = "Behavior"
+        case hotwords = "Hotwords"
         case layout = "Layout"
     }
     @State private var tab: Tab = .tuning
@@ -54,6 +55,8 @@ struct SettingsView: View {
                     Text("Loading config…").foregroundStyle(.secondary)
                     Spacer()
                 }
+            case .hotwords:
+                HotwordSettingsView(store: .shared)
             case .layout:
                 if let config = model.config {
                     LayoutView(config: config, onSave: saveConfig)
@@ -66,7 +69,7 @@ struct SettingsView: View {
         }
         // Flexible height (not fixed) so the window can be shrunk to fit smaller displays — the
         // inner ScrollView/Form then scroll instead of the content being clipped.
-        .frame(width: tab == .layout ? 900 : (tab == .behavior ? 620 : 452))
+        .frame(width: tab == .layout ? 900 : ([.behavior, .hotwords].contains(tab) ? 620 : 452))
         .frame(minHeight: 480, idealHeight: 900, maxHeight: .infinity)
         .animation(.easeInOut(duration: 0.2), value: tab)
         // Polling start/stop lives in SettingsWindowController — `.onDisappear` never fires for
@@ -342,12 +345,18 @@ struct SettingsView: View {
                    minIcon: "hare.fill", maxIcon: "tortoise.fill",
                    display: { String(format: "%.0fs", $0) })
             Toggle(isOn: $model.tune.rdpVoiceBridgeEnabled) {
-                rowLabel("RDP voice input bridge", "mic.and.signal.meter")
+                rowLabel("Voice input bridge", "mic.and.signal.meter")
+            }
+            if model.tune.rdpVoiceBridgeEnabled {
+                slider(icon: "timer", title: "Correction preview",
+                       value: $model.tune.voiceCorrectionPreviewDelay, range: 0.0...1.0,
+                       minIcon: "hare.fill", maxIcon: "tortoise.fill",
+                       display: { String(format: "%.1fs", $0) })
             }
         } header: {
             Text("Buttons")
         } footer: {
-            Text("RDP voice input bridge captures local WeType or Doubao voice text, then pastes it into Windows App. Turn it off to send Fn directly. Other controls tune long-press, double-tap, and Spaces Mode timing.")
+            Text("Voice input bridge captures local WeType or Doubao voice text, applies local hotword replacements, then automatically pastes into Mac, Windows, or iPad apps when you release Fn.")
         }
     }
 

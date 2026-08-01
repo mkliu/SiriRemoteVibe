@@ -29,6 +29,7 @@ struct TuneSettings: Codable, Equatable {
     var findCursorEnabled: Bool
     var focusFollowsCursor: Bool
     var rdpVoiceBridgeEnabled: Bool
+    var voiceCorrectionPreviewDelay: Double
     var circularEnabled: Bool
     var circularMinRadius: Double
     var circularStartThreshold: Double
@@ -49,6 +50,7 @@ struct TuneSettings: Codable, Equatable {
         holdThreshold: 0.5, holdThreshold2: 1.0, holdThreshold3: 1.6, holdCancelGrace: 1.0,
         doubleTapWindow: 0.3, spacesModeWindow: 5.0, findCursorEnabled: true,
         focusFollowsCursor: false, rdpVoiceBridgeEnabled: false,
+        voiceCorrectionPreviewDelay: 0.5,
         circularEnabled: true,
         circularMinRadius: 0.35, circularStartThreshold: 0.35, circularPixelsPerRadian: 75,
         circularScrollEase: 0.3, circularInvert: false,
@@ -78,6 +80,7 @@ struct TuneSettings: Codable, Equatable {
         findCursorEnabled = s.findCursorEnabled
         focusFollowsCursor = s.focusFollowsCursor
         rdpVoiceBridgeEnabled = s.rdpVoiceBridgeEnabled
+        voiceCorrectionPreviewDelay = s.voiceCorrectionPreviewDelay
         circularEnabled = s.circularScroll.enabled
         circularMinRadius = s.circularScroll.minRadius
         circularStartThreshold = s.circularScroll.startThreshold
@@ -99,6 +102,7 @@ struct TuneSettings: Codable, Equatable {
          doubleTapWindow: Double,
          spacesModeWindow: Double, findCursorEnabled: Bool, focusFollowsCursor: Bool,
          rdpVoiceBridgeEnabled: Bool,
+         voiceCorrectionPreviewDelay: Double,
          circularEnabled: Bool,
          circularMinRadius: Double, circularStartThreshold: Double, circularPixelsPerRadian: Double,
          circularScrollEase: Double, circularInvert: Bool,
@@ -125,6 +129,7 @@ struct TuneSettings: Codable, Equatable {
         self.findCursorEnabled = findCursorEnabled
         self.focusFollowsCursor = focusFollowsCursor
         self.rdpVoiceBridgeEnabled = rdpVoiceBridgeEnabled
+        self.voiceCorrectionPreviewDelay = voiceCorrectionPreviewDelay
         self.circularEnabled = circularEnabled
         self.circularMinRadius = circularMinRadius
         self.circularStartThreshold = circularStartThreshold

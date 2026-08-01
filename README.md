@@ -64,6 +64,10 @@ Grant **Accessibility** and **Input Monitoring** under
 
 The app runs in the menu bar. Open **Settings** there to tune cursor speed or edit mappings visually.
 
+Enable **Voice input bridge** to capture local WeType or Doubao dictation, apply local replacements,
+and automatically paste into the previous Mac, Windows, or iPad app when Fn is released. The
+**Hotwords** settings tab provides exact recognition-to-replacement mappings.
+
 ## Siri Remote microphone
 
 The optional `mic/` subsystem exposes a CoreAudio input named **Siri Remote Mic**. It requires:
