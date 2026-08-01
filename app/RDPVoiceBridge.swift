@@ -29,6 +29,7 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private var target: Target?
     private var fnDown: Keys.HeldKey?
     private var fnStartWork: DispatchWorkItem?
+    private var autoSubmitWork: DispatchWorkItem?
     private var completionTimer: Timer?
     private var releasedAt: CFTimeInterval?
     private var lastText = ""
@@ -122,6 +123,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         lastText = ""
         lastChangeAt = CACurrentMediaTime()
         releasedAt = nil
+        autoSubmitWork?.cancel()
+        autoSubmitWork = nil
         recognizedText = nil
         editingBaseline = nil
         appliedCorrections = []
@@ -165,6 +168,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         let appToRestore = targetApp
         fnStartWork?.cancel()
         fnStartWork = nil
+        autoSubmitWork?.cancel()
+        autoSubmitWork = nil
         completionTimer?.invalidate()
         completionTimer = nil
         if let fnDown {
@@ -371,11 +376,21 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
         let result = correctionEngine.apply(to: mappedText)
         if result.correctedText != text {
             textView.string = result.correctedText
+            textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
         }
-        statusLabel?.stringValue = "Sending…"
+        statusLabel?.stringValue = result.correctedText == text
+            ? "Sending…"
+            : "Corrected  ·  Sending…"
         saveCorrectionMemory()
-        rmDebug("🗣 voice bridge corrected and submitted")
-        deliver(result.correctedText)
+        rmDebug("🗣 voice bridge corrected; showing result before automatic submit")
+
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.panel != nil else { return }
+            self.autoSubmitWork = nil
+            self.deliver(result.correctedText)
+        }
+        autoSubmitWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8, execute: work)
     }
 
     @objc private func submit() {
@@ -407,6 +422,8 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     }
 
     private func deliver(_ text: String) {
+        autoSubmitWork?.cancel()
+        autoSubmitWork = nil
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
