@@ -50,7 +50,7 @@ struct TuneSettings: Codable, Equatable {
         holdThreshold: 0.5, holdThreshold2: 1.0, holdThreshold3: 1.6, holdCancelGrace: 1.0,
         doubleTapWindow: 0.3, spacesModeWindow: 5.0, findCursorEnabled: true,
         focusFollowsCursor: false, rdpVoiceBridgeEnabled: false,
-        voiceCorrectionPreviewDelay: 0.2,
+        voiceCorrectionPreviewDelay: 0.5,
         circularEnabled: true,
         circularMinRadius: 0.35, circularStartThreshold: 0.35, circularPixelsPerRadian: 75,
         circularScrollEase: 0.3, circularInvert: false,

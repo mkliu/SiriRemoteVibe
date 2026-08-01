@@ -268,7 +268,7 @@ extension Config.Settings: Decodable {
         rdpVoiceBridgeEnabled = try c.decodeIfPresent(
             Bool.self, forKey: .rdpVoiceBridgeEnabled) ?? false
         voiceCorrectionPreviewDelay = try c.decodeIfPresent(
-            Double.self, forKey: .voiceCorrectionPreviewDelay) ?? 0.2
+            Double.self, forKey: .voiceCorrectionPreviewDelay) ?? 0.5
         universalControlInputEnabled = try c.decodeIfPresent(
             Bool.self, forKey: .universalControlInputEnabled) ?? false
         gestures = try c.decodeIfPresent(GestureSettings.self, forKey: .gestures) ?? .default

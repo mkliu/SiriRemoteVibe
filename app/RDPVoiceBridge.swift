@@ -22,7 +22,7 @@ private final class VoiceInputTextView: NSTextView {
 
 final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     var onFinished: (() -> Void)?
-    var correctionPreviewDelay: TimeInterval = 0.2
+    var correctionPreviewDelay: TimeInterval = 0.5
 
     private var panel: NSPanel?
     private var textView: NSTextView?
@@ -373,10 +373,20 @@ final class RDPVoiceBridge: NSObject, NSWindowDelegate {
     private func prepareForEditing(_ text: String) {
         guard let textView else { return }
         releasedAt = nil
-        let mappedText = HotwordStore.shared.apply(to: text)
-        let result = correctionEngine.apply(to: mappedText)
+        let hotwordApplication = HotwordStore.shared.applyWithRanges(to: text)
+        let result = correctionEngine.apply(to: hotwordApplication.text)
         if result.correctedText != text {
             textView.string = result.correctedText
+            let ranges = result.correctedText == hotwordApplication.text
+                ? hotwordApplication.replacementRanges
+                : [NSRange(location: 0, length: result.correctedText.utf16.count)]
+            for range in ranges where NSMaxRange(range) <= textView.string.utf16.count {
+                textView.textStorage?.addAttribute(
+                    .backgroundColor,
+                    value: NSColor.controlAccentColor.withAlphaComponent(0.3),
+                    range: range
+                )
+            }
             textView.setSelectedRange(NSRange(location: textView.string.utf16.count, length: 0))
         }
         statusLabel?.stringValue = result.correctedText == text

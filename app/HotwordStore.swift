@@ -21,6 +21,11 @@ struct HotwordMapping: Codable, Equatable, Identifiable {
 }
 
 final class HotwordStore: ObservableObject {
+    struct Application {
+        let text: String
+        let replacementRanges: [NSRange]
+    }
+
     static let shared = HotwordStore()
 
     @Published var mappings: [HotwordMapping] {
@@ -77,6 +82,10 @@ final class HotwordStore: ObservableObject {
     }
 
     func apply(to text: String) -> String {
+        applyWithRanges(to: text).text
+    }
+
+    func applyWithRanges(to text: String) -> Application {
         let active = mappings
             .filter {
                 $0.isEnabled
@@ -91,10 +100,13 @@ final class HotwordStore: ObservableObject {
                 )
             }
             .sorted { $0.characters.count > $1.characters.count }
-        guard !active.isEmpty else { return text }
+        guard !active.isEmpty else {
+            return Application(text: text, replacementRanges: [])
+        }
 
         let input = Array(text)
         var output = ""
+        var replacementRanges: [NSRange] = []
         var index = 0
         while index < input.count {
             if let match = active.first(where: { mapping in
@@ -106,14 +118,18 @@ final class HotwordStore: ObservableObject {
                     locale: Locale(identifier: "en_US_POSIX")
                 ) == .orderedSame
             }) {
+                let location = output.utf16.count
                 output += match.replacement
+                replacementRanges.append(
+                    NSRange(location: location, length: match.replacement.utf16.count)
+                )
                 index += match.characters.count
             } else {
                 output.append(input[index])
                 index += 1
             }
         }
-        return output
+        return Application(text: output, replacementRanges: replacementRanges)
     }
 
     private func save() {

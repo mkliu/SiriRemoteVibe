@@ -104,7 +104,7 @@ final class ConfigLoaderTests: XCTestCase {
         XCTAssertEqual(defaults.settings.cursorSpeed, 0.6)
         XCTAssertEqual(defaults.settings.cursorDeadzone, 0.006)
         XCTAssertFalse(defaults.settings.rdpVoiceBridgeEnabled)
-        XCTAssertEqual(defaults.settings.voiceCorrectionPreviewDelay, 0.2)
+        XCTAssertEqual(defaults.settings.voiceCorrectionPreviewDelay, 0.5)
         XCTAssertFalse(defaults.settings.universalControlInputEnabled)
 
         let overridden = try ConfigLoader.load("""
